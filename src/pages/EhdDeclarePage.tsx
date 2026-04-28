@@ -124,7 +124,12 @@ const ProgressBar = styled.div`
   z-index: 999;
   background: white;
   border-bottom: 1px solid #e5e7eb;
-  padding: 10px 20px 8px;
+  padding: 10px 16px 9px;
+`
+const ProgressInner = styled.div`
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
 `
 const ProgressTop = styled.div`
   display: flex;
@@ -137,18 +142,19 @@ const ProgressLabel = styled.span`
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #4b5563;
+  color: #1f2937;
+  font-weight: 600;
 `
 const StepBadge = styled.span`
   color: #e8192c;
-  font-weight: 700;
+  font-weight: 600;
 `
 const EmployeeLabel = styled.span`
-  font-size: 12px;
+  font-size: 11px;
   color: #4b5563;
   background: #f3f4f6;
-  border-radius: 4px;
-  padding: 2px 10px;
+  border-radius: 999px;
+  padding: 3px 10px;
 `
 const SegmentsRow = styled.div`
   display: flex;
@@ -851,7 +857,7 @@ function SummaryStep({
 
             {isOpen && (
               <div>
-                {section.headingList.map((h, hi) =>
+                {section.headingList.map((h) =>
                   h.baseQuestionList.map(q => {
                     if (!isVisible(q)) return null
 
@@ -1008,9 +1014,11 @@ export default function EhdQuestionsPage() {
 
   const SUMMARY_PAGE = sections.length
   const TNC_PAGE = sections.length + 1
-  const TOTAL_STEPS = Math.max(sections.length + 2, 5)
+  const TOTAL_STEPS = 5
 
-  function stepNum() { return currentPage + 1 }
+  function stepNum() {
+    return Math.min(currentPage + 1, TOTAL_STEPS)
+  }
   function currentStepType(): 'QUESTION' | typeof STEP_SUMMARY | typeof STEP_TNC {
     if (currentPage >= TNC_PAGE) return STEP_TNC
     if (currentPage >= SUMMARY_PAGE) return STEP_SUMMARY
@@ -1019,6 +1027,11 @@ export default function EhdQuestionsPage() {
   function isVisible(q: BaseQuestion) {
     if (!q.conditionalParent) return true
     return caseAnswers[q.conditionalParent] === q.conditionalValue
+  }
+  function isStandaloneCaseDataQuestion(q: BaseQuestion) {
+    if (q.answerType !== 'CASE_DATA') return false
+    const prompt = q.prompt.toLowerCase()
+    return prompt.includes('alcohol')
   }
 
   async function handleTrigger(q: BaseQuestion, value: 'yes' | 'no') {
@@ -1097,12 +1110,13 @@ export default function EhdQuestionsPage() {
 
   const section = sections[currentPage]
   const type = currentStepType()
+  const visualStepIndex = Math.max(0, Math.min(stepNum() - 1, TOTAL_STEPS - 1))
 
-  const categoryLabel = section?.text ?? ''
+  const categoryLabel = section?.headingList?.[0]?.text ?? ''
   const pageTitle = (() => {
     if (type === STEP_SUMMARY) return 'Summary'
     if (type === STEP_TNC) return 'Terms & Conditions'
-    return section?.headingList?.[0]?.text ? `Tell us about your ${section.headingList[0].text.toLowerCase()}` : 'Health Declaration'
+    return section?.text ?? 'Health Declaration'
   })()
 
   const nextActive = (() => {
@@ -1159,21 +1173,23 @@ export default function EhdQuestionsPage() {
 
       {/* Progress Bar */}
       <ProgressBar>
-        <ProgressTop>
-          <ProgressLabel>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#6b7280" />
-            </svg>
-            Health Declaration&nbsp;
-            <StepBadge>Step {stepNum()} of {TOTAL_STEPS}</StepBadge>
-          </ProgressLabel>
-          <EmployeeLabel>Employee: {employeeIc}</EmployeeLabel>
-        </ProgressTop>
-        <SegmentsRow>
-          {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-            <Segment key={i} $done={i < currentPage} $active={i === currentPage} />
-          ))}
-        </SegmentsRow>
+        <ProgressInner>
+          <ProgressTop>
+            <ProgressLabel>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#6b7280" />
+              </svg>
+              Health Declaration&nbsp;
+              <StepBadge>Step {stepNum()} of {TOTAL_STEPS}</StepBadge>
+            </ProgressLabel>
+            <EmployeeLabel>Employee: {employeeIc}</EmployeeLabel>
+          </ProgressTop>
+          <SegmentsRow>
+            {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+              <Segment key={i} $done={i < visualStepIndex} $active={i === visualStepIndex} />
+            ))}
+          </SegmentsRow>
+        </ProgressInner>
       </ProgressBar>
 
       {/* Main */}
@@ -1211,20 +1227,21 @@ export default function EhdQuestionsPage() {
           )}
 
           {/* Questions */}
-          {type === 'QUESTION' && section?.headingList.map((heading, hi) => {
+          {type === 'QUESTION' && section?.headingList.map((heading) => {
             const caseDataQs = heading.baseQuestionList.filter(q => q.answerType === 'CASE_DATA' && isVisible(q))
             const triggerQs = heading.baseQuestionList.filter(q => q.answerType === 'TRIGGER_YES' && isVisible(q))
-            const headingKey = heading.text || `heading-${hi}`
+            const groupedCaseDataQs = caseDataQs.filter(q => !isStandaloneCaseDataQuestion(q))
+            const standaloneCaseDataQs = caseDataQs.filter(q => isStandaloneCaseDataQuestion(q))
             const headingHasError = caseDataQs.some(q => validationErrors[q.id])
 
             return (
-              <div key={hi} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div key={heading.text || String(heading.order)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
                 {/* CASE_DATA questions in a grid card */}
-                {caseDataQs.length > 0 && (
+                {groupedCaseDataQs.length > 0 && (
                   <QCard $error={headingHasError}>
                     <QGrid>
-                      {caseDataQs.map(q => {
+                      {groupedCaseDataQs.map(q => {
                         const hasErr = !!validationErrors[q.id]
                         if (q.caseData?.dataType === 'SELECTION') {
                           return (
@@ -1252,9 +1269,8 @@ export default function EhdQuestionsPage() {
                           )
                         }
                         // SCALAR
-                        const note = q.prompt.includes('alcohol') || q.prompt.includes('0') ? null : null
                         return (
-                          <QFieldGroup key={q.id} style={caseDataQs.length === 1 ? { gridColumn: '1 / -1' } : {}}>
+                          <QFieldGroup key={q.id} style={groupedCaseDataQs.length === 1 ? { gridColumn: '1 / -1' } : {}}>
                             <QLabel htmlFor={q.id}>{q.prompt}<span style={{ color: '#e8192c' }}>*</span></QLabel>
                             {q.caseData?.dataType === 'SCALAR' && q.prompt.toLowerCase().includes('alcohol') && (
                               <QNote>Please enter "0" if you do not consume alcohol.</QNote>
@@ -1274,6 +1290,49 @@ export default function EhdQuestionsPage() {
                     </QGrid>
                   </QCard>
                 )}
+
+                {/* CASE_DATA questions in standalone cards (e.g. long alcohol question) */}
+                {standaloneCaseDataQs.map(q => {
+                  const hasErr = !!validationErrors[q.id]
+                  return (
+                    <QCard key={q.id} $error={hasErr}>
+                      <QFieldGroup>
+                        <QLabel htmlFor={q.id}>{q.prompt}<span style={{ color: '#e8192c' }}>*</span></QLabel>
+                        {q.caseData?.dataType === 'SCALAR' && q.prompt.toLowerCase().includes('alcohol') && (
+                          <QNote>Please enter "0" if you do not consume alcohol.</QNote>
+                        )}
+                        {q.caseData?.dataType === 'SELECTION' ? (
+                          <SelectWrapper>
+                            <QSelect
+                              id={q.id}
+                              $error={hasErr}
+                              value={caseAnswers[q.id] ?? ''}
+                              onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                            >
+                              <option value="">Select</option>
+                              {q.caseData.list?.map(opt => (
+                                <option key={opt.code} value={opt.code}>{opt.description}</option>
+                              ))}
+                            </QSelect>
+                            <svg style={{ position: 'absolute', right: 0, bottom: 8, pointerEvents: 'none' }} width="14" height="14" viewBox="0 0 14 14" fill="none">
+                              <path d="M3 5l4 4 4-4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" />
+                            </svg>
+                          </SelectWrapper>
+                        ) : (
+                          <QInput
+                            id={q.id}
+                            type={q.caseData?.dataSubType === 'NUMBER' ? 'number' : 'text'}
+                            placeholder="Type here"
+                            $error={hasErr}
+                            value={caseAnswers[q.id] ?? ''}
+                            onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                          />
+                        )}
+                        {hasErr && <FieldError>This field is required.</FieldError>}
+                      </QFieldGroup>
+                    </QCard>
+                  )
+                })}
 
                 {/* TRIGGER_YES questions — each in its own card */}
                 {triggerQs.map(q => {
