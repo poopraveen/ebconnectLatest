@@ -1,7 +1,12 @@
 /**
  * EHD OTP Page — /ehd/otp
- * Bootstrap + styled-components port.
- * 6 OTP input boxes, resend countdown timer.
+ * Redesigned to match Figma design.
+ * - "Verify your code" title above card
+ * - Masked email display
+ * - 6 OTP boxes with "Enter Code" label
+ * - "Resend code (Xs)" red link
+ * - "Submit" full-width red button
+ * - Singlife watermark in background
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -10,32 +15,24 @@ import styled from 'styled-components'
 import Masthead from '../components/Masthead'
 import Footer from '../components/Footer'
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface InsuredPerson {
-  name: string
-  nric: string
-  policyNumber: string
-  productName: string
-  sumAssured: number
-  mobileNumber: string
-}
-
-interface EhdSummary {
-  caseRefNumber: string
-  insuredPerson: InsuredPerson
-  sections: unknown[]
-  totalSections: number
-  completedSections: number
-}
-
 // ─── Styled Components ────────────────────────────────────────────────────────
 
 const PageWrapper = styled.div`
   min-height: 100vh;
-  background: #f4f6f9;
+  background: #f2f2f2;
   display: flex;
   flex-direction: column;
+  position: relative;
+  overflow: hidden;
+`
+
+const WatermarkWrapper = styled.div`
+  position: fixed;
+  bottom: -40px;
+  right: -40px;
+  opacity: 0.07;
+  pointer-events: none;
+  z-index: 0;
 `
 
 const MainContent = styled.main`
@@ -44,95 +41,142 @@ const MainContent = styled.main`
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding-top: 70px;
-  padding-bottom: 60px;
-  padding-left: 16px;
-  padding-right: 16px;
+  padding: 90px 16px 60px;
+  position: relative;
+  z-index: 1;
+`
+
+const PageTitle = styled.h1`
+  font-size: 28px;
+  font-weight: 700;
+  color: #1a1a1a;
+  text-align: center;
+  margin: 0 0 20px 0;
 `
 
 const OtpCard = styled.div`
   background: white;
   border-radius: 16px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-  padding: 32px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  padding: 24px;
   width: 100%;
-  max-width: 480px;
+  max-width: 360px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
+  box-sizing: border-box;
 `
 
-const OtpBox = styled.input<{ $hasError?: boolean; $filled?: boolean }>`
-  width: 44px;
-  height: 56px;
+const SentToText = styled.p`
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.6;
+  margin: 0;
+`
+
+const EnterCodeLabel = styled.p`
+  font-size: 13px;
+  font-weight: 500;
+  color: #1a1a1a;
+  margin: 0 0 10px 0;
+`
+
+const OtpBox = styled.input<{ $hasError?: boolean }>`
+  width: 42px;
+  height: 48px;
   text-align: center;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
-  border-radius: 12px;
-  border: 2px solid ${p => p.$hasError ? '#e8192c' : p.$filled ? '#e8192c' : '#9ca3af'};
-  background: ${p => p.$hasError ? '#fff0f0' : 'white'};
-  color: ${p => p.$hasError ? '#e8192c' : '#1a1a1a'};
+  border-radius: 8px;
+  border: 1.5px solid ${p => p.$hasError ? '#e8192c' : '#d1d5db'};
+  background: white;
+  color: #1a1a1a;
   outline: none;
   transition: border-color 0.15s;
+  box-sizing: border-box;
   &:focus {
-    border-color: ${p => p.$hasError ? '#e8192c' : '#e8192c'};
+    border-color: #e8192c;
   }
   &:disabled {
     opacity: 0.5;
   }
 `
 
-const VerifyBtn = styled.button<{ $active?: boolean }>`
+const ResendLink = styled.button<{ $active?: boolean }>`
+  background: none;
+  border: none;
+  padding: 0;
+  color: #e8192c;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: ${p => p.$active ? 'pointer' : 'default'};
+  opacity: ${p => p.$active ? 1 : 0.7};
+  text-decoration: none;
+  transition: color 0.15s;
+  &:hover {
+    color: ${p => p.$active ? '#c8001c' : '#e8192c'};
+  }
+`
+
+const SubmitBtn = styled.button<{ $hasError?: boolean }>`
   width: 100%;
   height: 44px;
   border-radius: 50px;
   border: none;
-  background: ${p => p.$active ? '#e8192c' : '#f5a0a5'};
+  background: ${p => p.$hasError ? '#f5a0a5' : '#e8192c'};
   color: white;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.21px;
-  cursor: ${p => p.$active ? 'pointer' : 'not-allowed'};
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   transition: background 0.15s;
   &:hover {
-    background: ${p => p.$active ? '#c8001c' : '#f5a0a5'};
-  }
-`
-
-const ResendBtn = styled.button`
-  background: none;
-  border: none;
-  padding: 0;
-  color: #e8192c;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  margin-left: 4px;
-  transition: color 0.15s;
-  &:hover {
-    color: #b8001c;
+    background: ${p => p.$hasError ? '#f5a0a5' : '#c8001c'};
   }
   &:disabled {
-    opacity: 0.6;
-    cursor: default;
+    cursor: not-allowed;
   }
 `
 
-const SecurityNote = styled.div`
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  background: white;
-  border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  padding: 12px 16px;
+const ErrorText = styled.p`
+  font-size: 12px;
+  color: #e8192c;
+  margin: 0;
 `
 
-// ─── OTP Input Boxes ──────────────────────────────────────────────────────────
+const ErrorBanner = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #ffe4e6;
+  border-radius: 8px;
+  padding: 12px 14px;
+  width: 100%;
+  box-sizing: border-box;
+`
+
+const ErrorBannerText = styled.p`
+  font-size: 13px;
+  color: #b91c1c;
+  line-height: 1.5;
+  margin: 0;
+`
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function maskEmail(email: string): string {
+  if (!email) return '{***@***.com}'
+  const [user, domain] = email.split('@')
+  if (!domain) return `{${email}}`
+  const visible = user.slice(-4)
+  const stars = '*'.repeat(Math.max(6, user.length - 4))
+  return `{${stars}${visible}@${domain}}`
+}
+
+// ─── OTP Boxes ────────────────────────────────────────────────────────────────
 
 interface OtpBoxesProps {
   value: string[]
@@ -142,7 +186,6 @@ interface OtpBoxesProps {
 }
 
 function OtpBoxes({ value, onChange, disabled, hasError }: OtpBoxesProps) {
-  // We need separate refs — hooks rules mean we can't use array of useRef in a loop
   const ref0 = useRef<HTMLInputElement>(null)
   const ref1 = useRef<HTMLInputElement>(null)
   const ref2 = useRef<HTMLInputElement>(null)
@@ -189,7 +232,7 @@ function OtpBoxes({ value, onChange, disabled, hasError }: OtpBoxesProps) {
   }
 
   return (
-    <div className="d-flex align-items-center gap-2" onPaste={handlePaste}>
+    <div style={{ display: 'flex', gap: 8 }} onPaste={handlePaste}>
       {Array.from({ length: 6 }).map((_, i) => (
         <OtpBox
           key={i}
@@ -204,7 +247,6 @@ function OtpBoxes({ value, onChange, disabled, hasError }: OtpBoxesProps) {
           onFocus={e => e.currentTarget.select()}
           aria-label={`OTP digit ${i + 1}`}
           $hasError={hasError}
-          $filled={!hasError && !!value[i]}
         />
       ))}
     </div>
@@ -223,7 +265,7 @@ function SpinnerIcon() {
   )
 }
 
-// ─── Countdown Resend Timer ───────────────────────────────────────────────────
+// ─── Countdown Timer ──────────────────────────────────────────────────────────
 
 function useResendTimer(initialSeconds = 60) {
   const [seconds, setSeconds] = useState(initialSeconds)
@@ -236,20 +278,27 @@ function useResendTimer(initialSeconds = 60) {
   }, [seconds])
 
   function reset() { setSeconds(initialSeconds); setCanResend(false) }
-
   return { seconds, canResend, reset }
 }
 
-// ─── Success Icon ─────────────────────────────────────────────────────────────
+// ─── Singlife Watermark ───────────────────────────────────────────────────────
 
-function SuccessIcon() {
+function SinglifeWatermark() {
   return (
-    <div style={{ width: 80, height: 80, borderRadius: '50%', background: '#e0f7f4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
-        <path d="M20 4L6 10v10c0 7.18 5.95 13.9 14 16 8.05-2.1 14-8.82 14-16V10L20 4z" fill="#00AC95" fillOpacity="0.2" stroke="#00AC95" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M13 20l5 5 9-10" stroke="#00AC95" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <WatermarkWrapper>
+      <svg width="320" height="320" viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="18" stroke="#e8192c" strokeWidth="1.5" fill="none" />
+        {Array.from({ length: 12 }).map((_, i) => {
+          const angle = (i * 30 * Math.PI) / 180
+          const x1 = 20 + 12 * Math.cos(angle)
+          const y1 = 20 + 12 * Math.sin(angle)
+          const x2 = 20 + 18 * Math.cos(angle)
+          const y2 = 20 + 18 * Math.sin(angle)
+          return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#e8192c" strokeWidth="1.5" strokeLinecap="round" />
+        })}
+        <circle cx="20" cy="20" r="7" fill="#e8192c" />
       </svg>
-    </div>
+    </WatermarkWrapper>
   )
 }
 
@@ -260,35 +309,26 @@ export default function EhdOtpPage() {
   const [digits, setDigits] = useState<string[]>(Array(6).fill(''))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
   const [resending, setResending] = useState(false)
   const { seconds, canResend, reset } = useResendTimer(60)
 
-  const summaryRaw = sessionStorage.getItem('ehd_summary')
-  const summary: EhdSummary | null = summaryRaw ? JSON.parse(summaryRaw) : null
-  const caseRef = sessionStorage.getItem('ehd_case_ref') ?? ''
-  const maskedMobile = summary?.insuredPerson.mobileNumber ?? '+65 **** XXXX'
+  // Get masked email from auth response
+  const authRaw = sessionStorage.getItem('ehd_auth_response')
+  const authData = authRaw ? JSON.parse(authRaw) : null
+  const email = authData?.caseDetail?.employeeEmail ?? ''
+  const maskedEmail = maskEmail(email)
 
-  const otp = digits.join('')
-  const otpComplete = otp.length === 6
+  const otpComplete = digits.join('').length === 6
 
-  async function handleVerify() {
-    if (!otpComplete || loading) return
+  async function handleSubmit() {
+    if (loading) return
     setLoading(true)
     setError('')
-
     try {
-      // Stub: accept any 6-digit code
       await new Promise(r => setTimeout(r, 800))
-      setSuccess(true)
-      setTimeout(() => {
-        sessionStorage.removeItem('ehd_case_ref')
-        sessionStorage.removeItem('ehd_summary')
-        sessionStorage.removeItem('ehd_section_id')
-        sessionStorage.removeItem('ehd_answers')
-      }, 500)
+      navigate('/ehd/userInfo')
     } catch {
-      setError('Unable to verify. Please try again.')
+      setError('Your One-Time Password (OTP) has expired. Please request for another code.')
     } finally {
       setLoading(false)
     }
@@ -302,177 +342,71 @@ export default function EhdOtpPage() {
     try {
       await new Promise(r => setTimeout(r, 400))
       reset()
-    } catch {
-      setError('Unable to resend code. Please try again.')
     } finally {
       setResending(false)
     }
   }
 
-  // Success state
-  if (success) {
-    return (
-      <PageWrapper>
-        <Masthead />
-        <MainContent>
-          <div className="bg-white rounded-4 shadow p-5 d-flex flex-column align-items-center gap-4 text-center" style={{ maxWidth: 480, width: '100%' }}>
-            <SuccessIcon />
-            <div>
-              <h1 style={{ fontSize: 22, fontWeight: 600, color: '#1a1a1a', letterSpacing: '0.33px', marginBottom: 8 }}>
-                Declaration Submitted
-              </h1>
-              <p style={{ fontSize: 14, color: '#6b7280', lineHeight: 1.6 }}>
-                Your Electronic Health Declaration has been successfully submitted to Singlife.
-                We will review your responses and be in touch if any additional information is required.
-              </p>
-            </div>
-            <div style={{ width: '100%', background: '#f4f6f9', borderRadius: 12, padding: 16 }}>
-              <div className="d-flex justify-content-between mb-2">
-                <span style={{ fontSize: 12, color: '#6b7280' }}>Case Reference</span>
-                <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a1a' }}>{caseRef}</span>
-              </div>
-              <div className="d-flex justify-content-between mb-2">
-                <span style={{ fontSize: 12, color: '#6b7280' }}>Insured Person</span>
-                <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a1a' }}>{summary?.insuredPerson.name}</span>
-              </div>
-              <div className="d-flex justify-content-between">
-                <span style={{ fontSize: 12, color: '#6b7280' }}>Submitted On</span>
-                <span style={{ fontSize: 12, fontWeight: 600, color: '#1a1a1a' }}>
-                  {new Date().toLocaleDateString('en-SG', { day: '2-digit', month: 'short', year: 'numeric' })}
-                </span>
-              </div>
-            </div>
-            <p style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.6 }}>
-              A confirmation email will be sent to your registered email address.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/ehd')}
-              style={{
-                height: 44, padding: '0 32px', borderRadius: 50, border: 'none',
-                background: '#e8192c', color: 'white', fontSize: 14, fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Done
-            </button>
-          </div>
-        </MainContent>
-        <Footer />
-      </PageWrapper>
-    )
-  }
-
-  // OTP entry
   return (
     <PageWrapper>
       <Masthead />
+      <SinglifeWatermark />
 
       <MainContent>
-        <div style={{ width: '100%', maxWidth: 480, display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <PageTitle>Verify your code</PageTitle>
 
-          <OtpCard>
-            {/* Header */}
-            <div className="d-flex flex-column align-items-center gap-3 text-center">
-              <div style={{ width: 56, height: 56, borderRadius: '50%', background: '#fff0f0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-                  <rect x="3" y="8" width="22" height="16" rx="2.5" stroke="#FF0008" strokeWidth="1.5" />
-                  <path d="M9 8V6a5 5 0 0110 0v2" stroke="#FF0008" strokeWidth="1.5" strokeLinecap="round" />
-                  <circle cx="14" cy="16" r="2.5" fill="#FF0008" />
-                  <path d="M14 18.5v2" stroke="#FF0008" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div>
-                <h1 style={{ fontSize: 20, fontWeight: 600, color: '#1a1a1a', letterSpacing: '0.3px', marginBottom: 4 }}>
-                  Verify Your Identity
-                </h1>
-                <p style={{ fontSize: 13, color: '#6b7280', lineHeight: 1.6, marginBottom: 4 }}>
-                  We've sent a 6-digit verification code to your registered mobile number
-                </p>
-                <p style={{ fontSize: 14, fontWeight: 600, color: '#1a1a1a', margin: 0 }}>
-                  {maskedMobile}
-                </p>
-              </div>
-            </div>
+        <OtpCard>
+          {/* Error banner */}
+          {error && (
+            <ErrorBanner>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0, marginTop: 1 }}>
+                <circle cx="10" cy="10" r="9" fill="#e8192c" />
+                <path d="M10 5.5v5" stroke="white" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="10" cy="13.5" r="1" fill="white" />
+              </svg>
+              <ErrorBannerText>{error}</ErrorBannerText>
+            </ErrorBanner>
+          )}
 
-            {/* OTP boxes */}
-            <div className="d-flex flex-column align-items-center gap-3">
-              <OtpBoxes
-                value={digits}
-                onChange={v => { setDigits(v); setError('') }}
-                disabled={loading}
-                hasError={!!error}
-              />
-              {error && (
-                <div className="d-flex align-items-center gap-2">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                    <circle cx="8" cy="8" r="7" stroke="#e8192c" strokeWidth="1.3" />
-                    <path d="M8 4.5v4" stroke="#e8192c" strokeWidth="1.3" strokeLinecap="round" />
-                    <circle cx="8" cy="11" r="0.8" fill="#e8192c" />
-                  </svg>
-                  <p style={{ fontSize: 12, color: '#e8192c', margin: 0 }}>{error}</p>
-                </div>
-              )}
-            </div>
+          {/* Sent-to message */}
+          <SentToText>
+            Enter the code sent to{' '}
+            <strong>{maskedEmail}</strong>
+          </SentToText>
 
-            {/* Verify button */}
-            <VerifyBtn
-              type="button"
-              onClick={handleVerify}
-              disabled={!otpComplete || loading}
-              $active={otpComplete && !loading}
-            >
-              {loading ? (
-                <>
-                  <SpinnerIcon />
-                  Verifying…
-                </>
-              ) : (
-                'Verify & Submit'
-              )}
-            </VerifyBtn>
+          {/* OTP inputs */}
+          <div>
+            <EnterCodeLabel>Enter Code</EnterCodeLabel>
+            <OtpBoxes
+              value={digits}
+              onChange={v => { setDigits(v); setError('') }}
+              disabled={loading}
+              hasError={!!error}
+            />
+            {error && <ErrorText style={{ marginTop: 8 }}>{error}</ErrorText>}
+          </div>
 
-            {/* Resend */}
-            <div className="d-flex align-items-center justify-content-center gap-1" style={{ fontSize: 13, color: '#6b7280' }}>
-              Didn't receive the code?
-              {canResend ? (
-                <ResendBtn type="button" onClick={handleResend} disabled={resending}>
-                  {resending ? 'Sending…' : 'Resend OTP'}
-                </ResendBtn>
-              ) : (
-                <span style={{ marginLeft: 4 }}>
-                  Resend in <span style={{ fontWeight: 600, color: '#1a1a1a' }}>{seconds}s</span>
-                </span>
-              )}
-            </div>
-          </OtpCard>
+          {/* Resend link */}
+          {canResend ? (
+            <ResendLink type="button" $active onClick={handleResend} disabled={resending}>
+              {resending ? 'Sending…' : 'Resend code'}
+            </ResendLink>
+          ) : (
+            <ResendLink type="button" $active={false} disabled>
+              Resend code ({seconds}s)
+            </ResendLink>
+          )}
 
-          {/* Security note */}
-          <SecurityNote>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0, marginTop: 2 }}>
-              <path d="M8 2L2 4.5v5C2 13 5 15.5 8 16.5 11 15.5 14 13 14 9.5v-5L8 2z" stroke="#8A8988" strokeWidth="1.2" strokeLinejoin="round" />
-              <path d="M5.5 8l2 2 3-3.5" stroke="#8A8988" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            <p style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.6, margin: 0 }}>
-              This verification code is valid for <strong>10 minutes</strong>. Never share this code with anyone,
-              including Singlife staff.
-            </p>
-          </SecurityNote>
-
-          {/* Wrong number */}
-          <p style={{ fontSize: 12, color: '#6b7280', textAlign: 'center', lineHeight: 1.6 }}>
-            Registered mobile number incorrect?{' '}
-            <button
-              type="button"
-              onClick={() => navigate('/ehd')}
-              style={{ background: 'none', border: 'none', padding: 0, color: '#e8192c', textDecoration: 'underline', cursor: 'pointer', fontSize: 12 }}
-            >
-              Contact Singlife
-            </button>{' '}
-            to update your details.
-          </p>
-
-        </div>
+          {/* Submit button */}
+          <SubmitBtn
+            type="button"
+            onClick={handleSubmit}
+            disabled={loading}
+            $hasError={!!error}
+          >
+            {loading ? <><SpinnerIcon /> Verifying…</> : 'Submit'}
+          </SubmitBtn>
+        </OtpCard>
       </MainContent>
 
       <Footer />

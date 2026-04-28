@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "cross-env ROLLUP_NATIVE_PURE_JS=1 vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
@@ -34,6 +34,7 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react-swc": "^3.5.0",
+    "cross-env": "^10.1.0",
     "eslint": "^9.22.0",
     "typescript": "~5.6.2",
     "vite": "^6.2.2"

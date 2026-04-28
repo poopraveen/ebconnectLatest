@@ -1,25 +1,24 @@
 /**
- * EHD Questions / Declare Page — /ehd/questions
- * Bootstrap + styled-components port.
- * Uses useBaseQuestions() query hook and useReflexiveQuestions() mutation hook.
- *
- * 5 steps:
- *   Steps 1-3 — API-driven question pages (baseQuestions)
- *   Step 4     — Summary of all answers
- *   Step 5     — Terms & Conditions + Declaration checkbox → OTP
+ * EHD Declare / Questions Page — /ehd/questions
+ * Redesigned to match Figma design.
+ * - Custom masthead with subtitle + close
+ * - Step progress bar with 5 segments
+ * - Category label + page title
+ * - 2-column grid for CASE_DATA, full-width for TRIGGER_YES
+ * - Multi-select with delete for reflexive OPTION questions
+ * - Per-field "This field is required." error messages
+ * - Red card border on validation error
  */
 
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
-import Masthead from '../components/Masthead'
 import Footer from '../components/Footer'
 import { useBaseQuestions, useReflexiveQuestions } from '../api/ehdApi'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface SelectionOption { code: string; description: string }
-
 interface CaseDataConfig {
   dataType: 'SCALAR' | 'SELECTION'
   dataSubType?: 'TEXT' | 'NUMBER'
@@ -28,9 +27,7 @@ interface CaseDataConfig {
   maximum?: number
   list?: SelectionOption[]
 }
-
 interface RuleRef { ruleId: string }
-
 interface BaseQuestion {
   id: string
   prompt: string
@@ -40,7 +37,6 @@ interface BaseQuestion {
   conditionalParent?: string
   conditionalValue?: string
 }
-
 interface Heading { text: string; order: number; baseQuestionList: BaseQuestion[] }
 interface Section { page: number; text: string; order: number; headingList: Heading[] }
 
@@ -50,7 +46,6 @@ interface ReflexiveQuestion {
   valueList: Array<{ index: number; text: string }>
   choiceList: ReflexiveQuestion[]
 }
-
 interface ReflexiveAnswer {
   value: number | string | null
   childAnswer: ReflexiveAnswer | null
@@ -60,234 +55,637 @@ interface ReflexiveAnswer {
 
 const PageWrapper = styled.div`
   min-height: 100vh;
+  background: #f2f2f2;
   display: flex;
   flex-direction: column;
-  background: #f6f8fb;
+  position: relative;
+  overflow: hidden;
 `
 
-const HeroSection = styled.section`
-  background: #0d2c5c;
+const WatermarkWrapper = styled.div`
+  position: fixed;
+  bottom: -40px;
+  right: -40px;
+  opacity: 0.06;
+  pointer-events: none;
+  z-index: 0;
 `
 
-const HeroInner = styled.div`
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 32px 24px;
-`
+// ─── Masthead ─────────────────────────────────────────────────────────────────
 
-const HeroTitle = styled.h1`
-  font-size: 22px;
-  font-weight: 600;
+const MastheadBar = styled.header`
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  background: #e8192c;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 10px;
+`
+const LogoText = styled.span`
   color: white;
-  letter-spacing: 0.3px;
+  font-weight: 700;
+  font-size: 16px;
+  margin-left: 6px;
+`
+const MastheadDivider = styled.span`
+  color: rgba(255,255,255,0.6);
+  font-size: 16px;
+  font-weight: 300;
+`
+const MastheadTitle = styled.span`
+  color: white;
+  font-size: 13px;
+  font-weight: 500;
+  flex: 1;
+`
+const CloseBtn = styled.button`
+  background: none;
+  border: none;
+  color: white;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 4px;
+  opacity: 0.85;
+  &:hover { opacity: 1; }
+`
+
+// ─── Progress Bar ─────────────────────────────────────────────────────────────
+
+const ProgressBar = styled.div`
+  position: fixed;
+  top: 48px;
+  left: 0;
+  right: 0;
+  z-index: 999;
+  background: white;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 10px 20px 8px;
+`
+const ProgressTop = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+`
+const ProgressLabel = styled.span`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #4b5563;
+`
+const StepBadge = styled.span`
+  color: #e8192c;
+  font-weight: 700;
+`
+const EmployeeLabel = styled.span`
+  font-size: 12px;
+  color: #4b5563;
+  background: #f3f4f6;
+  border-radius: 4px;
+  padding: 2px 10px;
+`
+const SegmentsRow = styled.div`
+  display: flex;
+  gap: 4px;
+`
+const Segment = styled.div<{ $active?: boolean; $done?: boolean }>`
+  height: 3px;
+  flex: 1;
+  border-radius: 2px;
+  background: ${p => (p.$active || p.$done) ? '#e8192c' : '#e5e7eb'};
+`
+
+// ─── Content ──────────────────────────────────────────────────────────────────
+
+const MainContent = styled.main`
+  flex: 1;
+  padding: 120px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+`
+const ContentInner = styled.div`
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+`
+const CategoryLabel = styled.p`
+  font-size: 12px;
+  font-weight: 600;
+  color: #059669;
+  text-align: center;
+  margin: 0 0 4px 0;
+  text-transform: none;
+`
+const PageTitle = styled.h1`
+  font-size: 24px;
+  font-weight: 700;
+  color: #1a1a1a;
+  text-align: center;
+  margin: 0 0 4px 0;
+`
+const PageSubtitle = styled.p`
+  font-size: 13px;
+  color: #6b7280;
+  text-align: center;
+  margin: 0 0 8px 0;
+`
+
+// ─── Question Card ────────────────────────────────────────────────────────────
+
+const QCard = styled.div<{ $error?: boolean }>`
+  background: white;
+  border-radius: 10px;
+  border: 1.5px solid ${p => p.$error ? '#e8192c' : '#e5e7eb'};
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+`
+const QGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 20px;
+`
+const QFieldGroup = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+`
+const QLabel = styled.label`
+  font-size: 12px;
+  color: #374151;
+  font-weight: 400;
+`
+const QInput = styled.input<{ $error?: boolean }>`
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid ${p => p.$error ? '#e8192c' : '#d1d5db'};
+  padding: 6px 0;
+  font-size: 13px;
+  color: #1a1a1a;
+  outline: none;
+  width: 100%;
+  &::placeholder { color: #9ca3af; }
+  &:focus { border-bottom-color: #e8192c; }
+`
+const QSelect = styled.select<{ $error?: boolean }>`
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid ${p => p.$error ? '#e8192c' : '#d1d5db'};
+  padding: 6px 24px 6px 0;
+  font-size: 13px;
+  color: ${p => p.value ? '#1a1a1a' : '#9ca3af'};
+  outline: none;
+  width: 100%;
+  cursor: pointer;
+  &:focus { border-bottom-color: #e8192c; }
+`
+const SelectWrapper = styled.div`
+  position: relative;
+  width: 100%;
+`
+const FieldError = styled.p`
+  font-size: 11px;
+  color: #e8192c;
+  margin: 0;
+`
+const QNote = styled.p`
+  font-size: 12px;
+  color: #6b7280;
   margin: 0;
 `
 
-const StickyProgress = styled.div`
-  position: sticky;
-  top: 0;
-  z-index: 20;
+// ─── Yes / No Buttons ─────────────────────────────────────────────────────────
+
+const YesNoRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+`
+const YesNoBtn = styled.button<{ $selected?: boolean }>`
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  background: ${p => p.$selected ? '#1f2937' : '#f9fafb'};
+  color: ${p => p.$selected ? 'white' : '#374151'};
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  &:hover {
+    background: ${p => p.$selected ? '#111827' : '#f3f4f6'};
+  }
+`
+
+// ─── Multi-select ─────────────────────────────────────────────────────────────
+
+const MultiSelectLabel = styled.p`
+  font-size: 12px;
+  color: #374151;
+  margin: 0 0 6px 0;
+`
+const MultiSelectBox = styled.div<{ $open?: boolean }>`
+  border: 1px solid ${p => p.$open ? '#e8192c' : '#d1d5db'};
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 38px;
+  cursor: text;
   background: white;
-  border-bottom: 1px solid #eaecf0;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  position: relative;
+`
+const Chip = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #1f2937;
+`
+const ChipDelete = styled.button`
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  &:hover { color: #e8192c; }
+`
+const MultiSearchInput = styled.input`
+  border: none;
+  outline: none;
+  font-size: 13px;
+  color: #1a1a1a;
+  background: transparent;
+  min-width: 60px;
+  flex: 1;
+  padding: 2px 0;
+  &::placeholder { color: #9ca3af; }
+`
+const DropdownList = styled.div`
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: white;
+  max-height: 200px;
+  overflow-y: auto;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+`
+const DropdownItem = styled.div<{ $selected?: boolean }>`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #1a1a1a;
+  cursor: pointer;
+  border-bottom: 1px solid #f3f4f6;
+  background: ${p => p.$selected ? '#fff5f5' : 'white'};
+  &:last-child { border-bottom: none; }
+  &:hover { background: #f9fafb; }
+`
+const DropdownItemRight = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
 `
 
-const ProgressInner = styled.div`
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 12px 24px 10px;
+// ─── Sub-question panel ───────────────────────────────────────────────────────
+
+const SubPanel = styled.div`
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  overflow: hidden;
+`
+const SubPanelHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #f9fafb;
+  border-bottom: 1px solid #e5e7eb;
+`
+const SubPanelBody = styled.div`
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+`
+const SubFieldLabel = styled.p`
+  font-size: 12px;
+  color: #374151;
+  margin: 0 0 6px 0;
+`
+const SubTextarea = styled.textarea`
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #1a1a1a;
+  outline: none;
+  resize: none;
+  box-sizing: border-box;
+  &:focus { border-color: #e8192c; }
+  &::placeholder { color: #9ca3af; }
+`
+const SubSelect = styled.select`
+  width: 100%;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #9ca3af;
+  outline: none;
+  background: white;
+  cursor: pointer;
+  &:focus { border-color: #e8192c; }
 `
 
-const PersonChip = styled.div`
-  background: #1a61bd;
-  padding: 10px 24px;
-`
+// ─── Summary Styled Components ───────────────────────────────────────────────
 
-const PersonChipInner = styled.div`
-  max-width: 900px;
-  margin: 0 auto;
+const SummaryNoteCard = styled.div`
+  background: white;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  padding: 14px 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+`
+const SummaryNoteText = styled.p`
+  font-size: 12px;
+  color: #374151;
+  line-height: 1.7;
+  margin: 0;
+`
+const SectionCard = styled.div`
+  background: white;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  overflow: hidden;
+`
+const SectionHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+`
+const SectionTitle = styled.span`
+  font-size: 14px;
+  font-weight: 600;
+  color: #1a1a1a;
+`
+const SectionActions = styled.div`
   display: flex;
   align-items: center;
   gap: 12px;
 `
-
-const MainInner = styled.div`
-  max-width: 900px;
-  margin: 0 auto;
-  width: 100%;
-  padding: 32px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-`
-
-const QuestionCard = styled.div`
-  background: white;
-  border-radius: 16px;
-  border: 1px solid #eaecf0;
-  overflow: hidden;
-`
-
-const CardHeading = styled.div`
-  padding: 16px 24px;
-  background: #f9fafb;
-  border-bottom: 1px solid #eaecf0;
-`
-
-const CardHeadingText = styled.p`
-  font-size: 14px;
+const EditBtn = styled.button`
+  background: none;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #e8192c;
+  font-size: 13px;
   font-weight: 600;
-  color: #1d2939;
+  cursor: pointer;
+  padding: 0;
+  &:hover { opacity: 0.8; }
+`
+const CollapseBtn = styled.button`
+  background: none;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  &:hover { color: #6b7280; }
+`
+const SummaryQARow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 10px 16px;
+  border-top: 1px solid #f3f4f6;
+  gap: 16px;
+`
+const SummaryQLabel = styled.span`
+  font-size: 13px;
+  color: #6b7280;
+  flex: 1;
   line-height: 1.5;
-  margin: 0;
 `
-
-const QuestionRow = styled.div`
-  padding: 16px 24px;
-  border-bottom: 1px solid #f2f4f7;
-  &:last-child {
-    border-bottom: none;
-  }
-`
-
-const QuestionLabel = styled.label`
-  display: block;
+const SummaryQValue = styled.span`
   font-size: 13px;
   font-weight: 600;
-  color: #344054;
-  margin-bottom: 10px;
+  color: #1a1a1a;
+  flex-shrink: 0;
+  text-align: right;
+  max-width: 55%;
 `
-
-const UnderlineSelect = styled.select`
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid #d0d5dd;
-  padding: 4px 24px 6px 0;
+const ConditionBlock = styled.div`
+  border-top: 1px solid #f3f4f6;
+  padding: 10px 16px 10px 24px;
+  background: #fafafa;
+`
+const ConditionName = styled.p`
   font-size: 13px;
-  color: #101828;
-  outline: none;
-  width: 100%;
-  max-width: 288px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-  &:focus {
-    border-bottom-color: #e8192c;
-  }
+  font-weight: 700;
+  color: #1a1a1a;
+  margin: 0 0 6px 0;
 `
-
-const UnderlineInput = styled.input`
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid #d0d5dd;
-  padding: 4px 0 6px;
-  font-size: 13px;
-  color: #101828;
-  outline: none;
-  width: 100%;
-  max-width: 256px;
-  transition: border-color 0.15s;
-  &:focus {
-    border-bottom-color: #e8192c;
-  }
-  &::placeholder {
-    color: #98a2b3;
-  }
-`
-
-const YesNoBtn = styled.button<{ $selected?: boolean; $isYes?: boolean }>`
-  height: 36px;
-  width: 52px;
-  border-radius: 50px;
-  border: 1px solid ${p => p.$selected ? (p.$isYes ? '#e8192c' : '#101828') : '#d0d5dd'};
-  background: ${p => p.$selected ? (p.$isYes ? '#e8192c' : '#101828') : 'white'};
-  color: ${p => p.$selected ? 'white' : '#344054'};
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s;
-  &:hover {
-    border-color: ${p => p.$selected ? 'inherit' : '#667085'};
-  }
-`
-
-const ReflexivePanel = styled.div`
-  margin-top: 12px;
-  background: #f9f5ff;
-  border: 1px solid #e9d7fe;
-  border-radius: 12px;
-  padding: 16px;
-`
-
-const PillBtn = styled.button<{ $selected?: boolean }>`
-  height: 32px;
-  padding: 0 16px;
-  border-radius: 50px;
-  border: 1px solid ${p => p.$selected ? '#7f56d9' : '#d0d5dd'};
-  background: ${p => p.$selected ? '#7f56d9' : 'white'};
-  color: ${p => p.$selected ? 'white' : '#344054'};
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.15s;
-  &:hover {
-    border-color: ${p => p.$selected ? '#7f56d9' : '#667085'};
-  }
-`
-
-const ErrorBanner = styled.div`
+const ConditionSubRow = styled.div`
   display: flex;
+  justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  background: #fff5f5;
-  border: 1px solid #fda29b;
-  border-radius: 12px;
-  padding: 12px 16px;
+  font-size: 12px;
+  color: #4b5563;
+  padding: 3px 0;
 `
+
+// ─── Navigation ───────────────────────────────────────────────────────────────
 
 const NavRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 0 32px;
+  margin-top: 8px;
 `
-
 const BackBtn = styled.button`
-  height: 44px;
+  height: 42px;
   padding: 0 28px;
   border-radius: 50px;
-  border: 1px solid #d0d5dd;
+  border: 1.5px solid #e8192c;
   background: white;
-  color: #344054;
+  color: #e8192c;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  transition: border-color 0.15s;
-  &:hover {
-    border-color: #667085;
-  }
+  gap: 6px;
+  transition: all 0.15s;
+  &:hover { background: #fff5f5; }
 `
-
-const NextBtn = styled.button`
-  height: 44px;
+const NextBtn = styled.button<{ $active?: boolean }>`
+  height: 42px;
   padding: 0 32px;
   border-radius: 50px;
   border: none;
-  background: #e8192c;
+  background: ${p => p.$active ? '#e8192c' : '#f5a0a5'};
   color: white;
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: ${p => p.$active ? 'pointer' : 'default'};
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   transition: background 0.15s;
-  &:hover {
-    background: #c8001c;
-  }
+  &:hover { background: ${p => p.$active ? '#c8001c' : '#f5a0a5'}; }
 `
+
+// ─── Multi-select component ───────────────────────────────────────────────────
+
+interface MultiSelectProps {
+  options: Array<{ index: number; text: string }>
+  selected: number[]
+  onChange: (indices: number[]) => void
+  hasError?: boolean
+}
+
+function MultiSelectField({ options, selected, onChange, hasError }: MultiSelectProps) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+
+  const filtered = options.filter(o =>
+    o.text.toLowerCase().includes(search.toLowerCase())
+  )
+
+  function toggle(idx: number) {
+    if (selected.includes(idx)) {
+      onChange(selected.filter(i => i !== idx))
+    } else {
+      onChange([...selected, idx])
+    }
+  }
+
+  function remove(idx: number) {
+    onChange(selected.filter(i => i !== idx))
+  }
+
+  return (
+    <div>
+      <MultiSelectLabel>Select conditions<span style={{ color: '#e8192c' }}>*</span></MultiSelectLabel>
+      <MultiSelectBox $open={open} onClick={() => setOpen(true)}>
+        {selected.map(idx => {
+          const opt = options.find(o => o.index === idx)
+          return opt ? (
+            <Chip key={idx}>
+              {opt.text}
+              <ChipDelete type="button" onClick={e => { e.stopPropagation(); remove(idx) }}>×</ChipDelete>
+            </Chip>
+          ) : null
+        })}
+        <MultiSearchInput
+          placeholder={selected.length === 0 ? 'Type here' : ''}
+          value={search}
+          onChange={e => { setSearch(e.target.value); setOpen(true) }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+        />
+        <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }}>
+          {open
+            ? <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 9l4-4 4 4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+            : <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 5l4 4 4-4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+          }
+        </span>
+      </MultiSelectBox>
+
+      {open && (
+        <DropdownList>
+          {filtered.length === 0
+            ? <div style={{ padding: '10px 12px', fontSize: 13, color: '#9ca3af' }}>No options found</div>
+            : filtered.map(opt => (
+              <DropdownItem
+                key={opt.index}
+                $selected={selected.includes(opt.index)}
+                onMouseDown={() => toggle(opt.index)}
+              >
+                <span>{opt.text}</span>
+                <DropdownItemRight>
+                  {selected.includes(opt.index) && (
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                      <path d="M2 7l4 4 6-7" stroke="#e8192c" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                  {selected.includes(opt.index) && (
+                    <ChipDelete
+                      type="button"
+                      onMouseDown={e => { e.stopPropagation(); remove(opt.index) }}
+                      style={{ marginLeft: 4 }}
+                    >
+                      ×
+                    </ChipDelete>
+                  )}
+                </DropdownItemRight>
+              </DropdownItem>
+            ))
+          }
+        </DropdownList>
+      )}
+      {hasError && <FieldError style={{ marginTop: 4 }}>This field is required.</FieldError>}
+    </div>
+  )
+}
+
+// ─── Reflexive sub-question renderer ─────────────────────────────────────────
+
+function SubQuestionPanel({
+  label, question, answer, onChange, onRemove,
+}: {
+  label: string
+  question: ReflexiveQuestion
+  answer: ReflexiveAnswer | null
+  onChange: (a: ReflexiveAnswer) => void
+  onRemove: () => void
+}) {
+  if (!question) return null
+
+  return (
+    <SubPanel>
+      <SubPanelHeader>
+        <span style={{ fontSize: 13, fontWeight: 600, color: '#1a1a1a' }}>{label}</span>
+        <ChipDelete type="button" onClick={onRemove} style={{ fontSize: 18 }}>×</ChipDelete>
+      </SubPanelHeader>
+      <SubPanelBody>
+        <ReflexiveRenderer question={question} answer={answer} onChange={onChange} />
+      </SubPanelBody>
+    </SubPanel>
+  )
+}
 
 // ─── Reflexive renderer (recursive) ──────────────────────────────────────────
 
@@ -303,138 +701,227 @@ function ReflexiveRenderer({
 
   if (question.type === 'FREE_TEXT') {
     return (
-      <div style={{ marginTop: depth > 0 ? 12 : 0 }}>
-        <p style={{ fontSize: 12, fontWeight: 600, color: '#344054', marginBottom: 6 }}>{question.prompt}</p>
-        <textarea
+      <div>
+        <SubFieldLabel>{question.prompt}<span style={{ color: '#e8192c' }}>*</span></SubFieldLabel>
+        <SubTextarea
+          rows={3}
+          placeholder="Type here..."
           value={typeof val === 'string' ? val : ''}
           onChange={e => onChange({ value: e.target.value, childAnswer: null })}
-          placeholder="Please provide details..."
-          rows={3}
-          className="form-control"
-          style={{ fontSize: 13, resize: 'none' }}
         />
       </div>
     )
   }
 
-  const selectedIdx = typeof val === 'number' ? val : null
-  const childQuestion = selectedIdx !== null && question.choiceList?.[selectedIdx]
-    ? question.choiceList[selectedIdx] : null
-
-  return (
-    <div style={{ marginTop: depth > 0 ? 12 : 0, paddingLeft: depth > 0 ? 16 : 0, borderLeft: depth > 0 ? '2px solid #d6bbfb' : 'none' }}>
-      <p style={{ fontSize: 12, fontWeight: 600, color: '#344054', marginBottom: 8 }}>{question.prompt}</p>
-      <div className="d-flex flex-wrap gap-2">
-        {question.valueList.map(opt => (
-          <PillBtn key={opt.index} type="button"
-            $selected={selectedIdx === opt.index}
-            onClick={() => onChange({ value: opt.index, childAnswer: null })}
-          >
-            {opt.text}
-          </PillBtn>
-        ))}
+  if (question.type === 'BOOLEAN') {
+    const selected = typeof val === 'number' ? val : null
+    const child = selected !== null && question.choiceList?.[selected]
+      ? question.choiceList[selected] : null
+    return (
+      <div>
+        <SubFieldLabel>{question.prompt}<span style={{ color: '#e8192c' }}>*</span></SubFieldLabel>
+        <SubSelect
+          value={selected !== null ? String(selected) : ''}
+          onChange={e => onChange({ value: e.target.value !== '' ? Number(e.target.value) : null, childAnswer: null })}
+        >
+          <option value="">Select</option>
+          {question.valueList.map(opt => (
+            <option key={opt.index} value={String(opt.index)}>{opt.text}</option>
+          ))}
+        </SubSelect>
+        {child && (
+          <div style={{ marginTop: 10, paddingLeft: 12, borderLeft: '2px solid #e5e7eb' }}>
+            <ReflexiveRenderer
+              question={child}
+              answer={answer?.childAnswer ?? null}
+              onChange={childAns => onChange({ value: selected!, childAnswer: childAns })}
+              depth={depth + 1}
+            />
+          </div>
+        )}
       </div>
-      {childQuestion && (
-        <ReflexiveRenderer
-          question={childQuestion}
-          answer={answer?.childAnswer ?? null}
-          onChange={childAns => onChange({ value: selectedIdx!, childAnswer: childAns })}
-          depth={depth + 1}
-        />
-      )}
-    </div>
-  )
+    )
+  }
+
+  if (question.type === 'OPTION') {
+    const selected = typeof val === 'number' ? val : null
+    return (
+      <div>
+        <SubFieldLabel>{question.prompt}<span style={{ color: '#e8192c' }}>*</span></SubFieldLabel>
+        <SubSelect
+          value={selected !== null ? String(selected) : ''}
+          onChange={e => onChange({ value: e.target.value !== '' ? Number(e.target.value) : null, childAnswer: null })}
+        >
+          <option value="">Select</option>
+          {question.valueList.map(opt => (
+            <option key={opt.index} value={String(opt.index)}>{opt.text}</option>
+          ))}
+        </SubSelect>
+      </div>
+    )
+  }
+
+  return null
 }
 
 // ─── Summary Step ─────────────────────────────────────────────────────────────
 
 function SummaryStep({
-  sections, caseAnswers, triggerAnswers, onEdit,
+  sections, caseAnswers, triggerAnswers,
+  multiSelected, subAnswers, reflexiveData,
+  onEdit,
 }: {
   sections: Section[]
   caseAnswers: Record<string, string>
   triggerAnswers: Record<string, 'yes' | 'no' | null>
-  onEdit: (sectionIndex: number) => void
+  multiSelected: Record<string, number[]>
+  subAnswers: Record<string, Record<number, ReflexiveAnswer>>
+  reflexiveData: Record<string, ReflexiveQuestion>
+  onEdit: (i: number) => void
 }) {
-  function displayValue(q: BaseQuestion): string {
-    if (q.answerType === 'CASE_DATA') {
-      const raw = caseAnswers[q.id] ?? ''
-      if (q.caseData?.dataType === 'SELECTION') {
-        const match = q.caseData.list?.find(o => o.code === raw)
-        return match ? match.description : raw || '—'
-      }
-      if (!raw) return '—'
-      return q.caseData?.unit ? `${raw}${q.caseData.unit}` : raw
-    }
-    if (q.answerType === 'TRIGGER_YES') {
-      const v = triggerAnswers[q.id]
-      if (!v) return '—'
-      return v === 'yes' ? 'Yes' : 'No'
-    }
-    return '—'
+  const [collapsed, setCollapsed] = useState<Record<number, boolean>>({})
+
+  function toggleCollapse(si: number) {
+    setCollapsed(prev => ({ ...prev, [si]: !prev[si] }))
   }
 
-  function isVisible(q: BaseQuestion): boolean {
+  function displayCaseValue(q: BaseQuestion) {
+    const raw = caseAnswers[q.id] ?? ''
+    if (q.caseData?.dataType === 'SELECTION') {
+      const match = q.caseData.list?.find(o => o.code === raw)
+      return match ? match.description : raw || '—'
+    }
+    return raw ? (q.caseData?.unit ? `${raw} ${q.caseData.unit}` : raw) : '—'
+  }
+
+  function getReflexiveText(ans: ReflexiveAnswer | null, q: ReflexiveQuestion | null): string {
+    if (!ans || !q || ans.value === null) return '—'
+    if (q.type === 'FREE_TEXT') return String(ans.value)
+    const idx = Number(ans.value)
+    const match = q.valueList?.find(v => v.index === idx)
+    return match ? match.text : '—'
+  }
+
+  function isVisible(q: BaseQuestion) {
     if (!q.conditionalParent) return true
     return caseAnswers[q.conditionalParent] === q.conditionalValue
   }
 
   return (
-    <div className="d-flex flex-column gap-4">
-      <div>
-        <h2 style={{ fontSize: 20, fontWeight: 600, color: '#101828' }}>Summary</h2>
-        <p style={{ fontSize: 13, color: '#667085', marginTop: 2 }}>
-          Review your answers before proceeding. Click <strong>Edit</strong> on any section to make changes.
-        </p>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Header */}
+      <CategoryLabel>Summary</CategoryLabel>
+      <PageTitle>Review your health declaration</PageTitle>
+      <PageSubtitle>Check that all information is correct before submitting your application.</PageSubtitle>
 
-      {sections.map((section, si) => (
-        <QuestionCard key={si}>
-          <div style={{ padding: '16px 24px', background: '#f9fafb', borderBottom: '1px solid #eaecf0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <h3 style={{ fontSize: 15, fontWeight: 600, color: '#101828', margin: 0 }}>{section.text}</h3>
-            <button
-              type="button"
-              onClick={() => onEdit(si)}
-              style={{ background: 'none', border: 'none', color: '#e8192c', fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
-                <path d="M9 1.5l2.5 2.5-7 7H2v-2.5l7-7z" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Edit
-            </button>
-          </div>
+      {/* Important Note */}
+      <SummaryNoteCard>
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" style={{ flexShrink: 0, marginTop: 1 }}>
+          <circle cx="10" cy="10" r="9" stroke="#6b7280" strokeWidth="1.5" fill="none" />
+          <path d="M10 9v5" stroke="#6b7280" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="10" cy="6.5" r="0.8" fill="#6b7280" />
+        </svg>
+        <SummaryNoteText>
+          <strong>Important Note:&nbsp;</strong>
+          Pursuant to section 23(5) of the Insurance Act 1966, you are to disclose in this form, fully and
+          faithfully, all the facts which you know or ought to know, otherwise, nothing may be payable
+          under the Policy.
+        </SummaryNoteText>
+      </SummaryNoteCard>
 
-          {section.headingList.map((heading, hi) => (
-            <div key={hi}>
-              {heading.text && (
-                <div style={{ padding: '16px 24px 4px' }}>
-                  <p style={{ fontSize: 12, fontWeight: 600, color: '#667085', textTransform: 'uppercase', letterSpacing: '0.5px', margin: 0 }}>{heading.text}</p>
-                </div>
-              )}
-              {heading.baseQuestionList.map(q => {
-                if (!isVisible(q)) return null
-                const answer = displayValue(q)
-                const isYes = triggerAnswers[q.id] === 'yes'
-                return (
-                  <div key={q.id} style={{ padding: '12px 24px', borderBottom: '1px solid #f2f4f7', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
-                    <p style={{ fontSize: 12, color: '#344054', lineHeight: 1.6, flex: 1, margin: 0 }}>{q.prompt}</p>
-                    <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: isYes ? '#e8192c' : '#101828' }}>{answer}</span>
-                  </div>
-                )
-              })}
-            </div>
-          ))}
-        </QuestionCard>
-      ))}
+      {/* Section cards */}
+      {sections.map((section, si) => {
+        const isOpen = !collapsed[si]
+        return (
+          <SectionCard key={si}>
+            <SectionHeader>
+              <SectionTitle>{section.text}</SectionTitle>
+              <SectionActions>
+                <EditBtn type="button" onClick={() => onEdit(si)}>
+                  Edit
+                </EditBtn>
+                <CollapseBtn type="button" onClick={() => toggleCollapse(si)} aria-label={isOpen ? 'Collapse' : 'Expand'}>
+                  {isOpen
+                    ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 10l4-4 4 4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    : <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  }
+                </CollapseBtn>
+              </SectionActions>
+            </SectionHeader>
 
-      <div style={{ background: '#0d2c5c', borderRadius: 16, padding: '20px 24px' }}>
-        <p style={{ fontSize: 12, fontWeight: 700, color: 'white', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>IMPORTANT NOTE:</p>
-        <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', lineHeight: 1.7, margin: 0 }}>
-          Pursuant to SECTION 23(5) OF THE INSURANCE ACT 1966, you are to disclose in this form,
-          fully and faithfully, all the facts which you know or ought to know, otherwise, nothing
-          may be payable under the Policy.
-        </p>
-      </div>
+            {isOpen && (
+              <div>
+                {section.headingList.map((h, hi) =>
+                  h.baseQuestionList.map(q => {
+                    if (!isVisible(q)) return null
+
+                    if (q.answerType === 'CASE_DATA') {
+                      return (
+                        <SummaryQARow key={q.id}>
+                          <SummaryQLabel>{q.prompt}</SummaryQLabel>
+                          <SummaryQValue>{displayCaseValue(q)}</SummaryQValue>
+                        </SummaryQARow>
+                      )
+                    }
+
+                    // TRIGGER_YES
+                    const tVal = triggerAnswers[q.id]
+                    const refQ = reflexiveData[q.id]
+                    const isMultiOpt = refQ?.type === 'OPTION'
+                    const selectedOpts = multiSelected[q.id] ?? []
+
+                    return (
+                      <div key={q.id}>
+                        <SummaryQARow>
+                          <SummaryQLabel>{q.prompt}</SummaryQLabel>
+                          <SummaryQValue>{tVal === 'yes' ? 'Yes' : tVal === 'no' ? 'No' : '—'}</SummaryQValue>
+                        </SummaryQARow>
+
+                        {/* Reflexive multi-select conditions */}
+                        {tVal === 'yes' && isMultiOpt && selectedOpts.map(idx => {
+                          const opt = refQ.valueList?.find(o => o.index === idx)
+                          if (!opt) return null
+                          const childQ = refQ.choiceList?.[idx] ?? null
+                          const sa = subAnswers[q.id]?.[idx] ?? null
+
+                          return (
+                            <ConditionBlock key={idx}>
+                              <ConditionName>{opt.text}</ConditionName>
+                              {childQ && (
+                                <ConditionSubRow>
+                                  <span style={{ flex: 1 }}>{childQ.prompt}</span>
+                                  <span style={{ fontWeight: 600, color: '#1a1a1a', flexShrink: 0 }}>
+                                    {getReflexiveText(sa, childQ)}
+                                  </span>
+                                </ConditionSubRow>
+                              )}
+                            </ConditionBlock>
+                          )
+                        })}
+
+                        {/* Reflexive non-OPTION single answer */}
+                        {tVal === 'yes' && refQ && !isMultiOpt && (
+                          <ConditionBlock>
+                            <ConditionSubRow>
+                              <span style={{ flex: 1 }}>{refQ.prompt}</span>
+                              <span style={{ fontWeight: 600, color: '#1a1a1a', flexShrink: 0 }}>
+                                {getReflexiveText(
+                                  (subAnswers[q.id]?.[0] ?? null) || null,
+                                  refQ
+                                )}
+                              </span>
+                            </ConditionSubRow>
+                          </ConditionBlock>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            )}
+          </SectionCard>
+        )
+      })}
     </div>
   )
 }
@@ -443,167 +930,56 @@ function SummaryStep({
 
 function TncStep({ accepted, onToggle }: { accepted: boolean; onToggle: () => void }) {
   return (
-    <div className="d-flex flex-column gap-4">
-      <h2 style={{ fontSize: 20, fontWeight: 600, color: '#101828' }}>Terms and Conditions</h2>
-
-      <QuestionCard>
-        <div style={{ padding: '20px 24px', maxHeight: 440, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div>
-            <p style={{ fontSize: 13, fontWeight: 700, color: '#101828', marginBottom: 8 }}>PERSONAL DATA CONSENT(S)</p>
-            <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-              I/We consent to Singapore Life Ltd. ("Singlife") (and Singlife related group of companies) collecting,
-              using and/or disclosing my/our personal data for the processing of the above transaction and such other
-              purposes ancillary or related to the administering of the policy(ies), account(s) and/or managing
-              my/our relationship with Singlife.
-            </p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', textAlign: 'center' }}>Terms & Conditions</h2>
+      <QCard>
+        <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13, color: '#374151', lineHeight: 1.7 }}>
+          <p style={{ fontWeight: 700, color: '#1a1a1a', margin: 0 }}>PERSONAL DATA CONSENT(S)</p>
+          <p style={{ margin: 0 }}>I/We consent to Singapore Life Ltd. ("Singlife") collecting, using and/or disclosing my/our personal data for the processing of the above transaction and managing my/our relationship with Singlife.</p>
+          <p style={{ margin: 0 }}>I/We have read and understood Singlife's Data Protection Notice which may be found at <span style={{ color: '#e8192c' }}>www.singlife.com/pdpa</span>.</p>
+          <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
+            <p style={{ fontWeight: 700, color: '#1a1a1a', margin: '0 0 8px 0' }}>DECLARATION</p>
+            <p style={{ margin: 0 }}>I/We declare that all the information on this Application Form is true and complete to the best of my/our knowledge.</p>
           </div>
-          <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-            I/We also consent to Singlife (and Singlife related group of companies) transferring my/our personal data
-            to Singlife (and Singlife related group of companies) and their respective third party service providers,
-            reinsurers, suppliers or intermediaries, whether located in Singapore or elsewhere, for the above purposes.
-          </p>
-          <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-            I/We have read and understood Singlife's Data Protection Notice which may be found at{' '}
-            <span style={{ color: '#e8192c' }}>www.singlife.com/pdpa</span>. Singlife's Data Protection Notice may be
-            updated from time to time without notice.
-          </p>
-
-          <div style={{ borderTop: '1px solid #eaecf0', paddingTop: 16 }}>
-            <p style={{ fontSize: 13, fontWeight: 700, color: '#101828', marginBottom: 8 }}>DECLARATION</p>
-            <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-              I/We declare that all the information on this Application Form is true and complete to the best of
-              my/our knowledge and understand that any misrepresentation or concealment of facts shall render the
-              policy to be issued null and void.
-            </p>
+          <p style={{ margin: 0 }}>I agree to inform Singapore Life Ltd if there is any change in the state of my health between the date of this Health Declaration and the date full insurance coverage is provided.</p>
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', borderTop: '1px solid #e5e7eb', paddingTop: 12 }}>
+          <div onClick={onToggle} style={{ width: 18, height: 18, borderRadius: 4, border: `1.5px solid ${accepted ? '#e8192c' : '#9ca3af'}`, background: accepted ? '#e8192c' : 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer', transition: 'all 0.15s' }}>
+            {accepted && <svg width="10" height="8" viewBox="0 0 11 8" fill="none"><path d="M1 4l3 3 6-6" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
           </div>
-          <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-            I agree to inform Singapore Life Ltd if there is any change in the state of my and/or my dependants'
-            health/activities between the date of this Health Declaration and the date full insurance coverage is
-            provided by Singapore Life Ltd.
-          </p>
-          <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-            I consent to Singapore Life Ltd seeking information from any doctor who has attended to me and/or my
-            dependant(s) or from other insurance company/ies to which I and/or my dependant(s) have at any time made
-            a proposal for insurance.
-          </p>
-          <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.7, margin: 0 }}>
-            I/We am/are aware that the product I/we am/are applying for is authorised for sale in Singapore and I/we
-            acknowledge that the laws and regulations applicable to my/our nationality and country of residence allows
-            my/our purchase of this product.
-          </p>
-          <p style={{ fontSize: 13, color: '#667085', lineHeight: 1.7, fontStyle: 'italic', margin: 0 }}>
-            Only applicable to Group Medical products for all voluntary and flexible benefits: I/We confirm that
-            I/we have received a copy of Your Guide to Health Insurance and Product Summary.
-          </p>
-        </div>
-
-        <div style={{ padding: '16px 24px', background: '#f9fafb', borderTop: '1px solid #eaecf0' }}>
-          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 12, cursor: 'pointer' }}>
-            <div
-              onClick={onToggle}
-              style={{
-                flexShrink: 0, marginTop: 2, width: 20, height: 20, borderRadius: 4,
-                border: `2px solid ${accepted ? '#e8192c' : '#d0d5dd'}`,
-                background: accepted ? '#e8192c' : 'white',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                transition: 'all 0.15s', cursor: 'pointer',
-              }}
-            >
-              {accepted && (
-                <svg width="11" height="8" viewBox="0 0 11 8" fill="none">
-                  <path d="M1 4l3 3 6-6" stroke="white" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </div>
-            <span style={{ fontSize: 13, color: '#344054', lineHeight: 1.6 }} onClick={onToggle}>
-              I accept the terms and conditions above.
-            </span>
-          </label>
-        </div>
-      </QuestionCard>
+          <span style={{ fontSize: 13, color: '#374151' }} onClick={onToggle}>I accept the terms and conditions above.</span>
+        </label>
+      </QCard>
     </div>
   )
 }
 
-// ─── Page Shell ───────────────────────────────────────────────────────────────
+// ─── Watermark ────────────────────────────────────────────────────────────────
 
-function PageShell({
-  nric, caseRef, stepNum, totalSteps, children,
-}: {
-  nric: string; caseRef: string; stepNum: number; totalSteps: number; children: React.ReactNode
-}) {
+function SinglifeWatermark() {
   return (
-    <PageWrapper>
-      <Masthead />
-
-      <HeroSection style={{ marginTop: 70 }}>
-        <HeroInner>
-          <HeroTitle>Electronic Health Declaration</HeroTitle>
-        </HeroInner>
-      </HeroSection>
-
-      <StickyProgress>
-        <ProgressInner>
-          <div className="d-flex align-items-center justify-content-between mb-2">
-            <span style={{ fontSize: 12, color: '#667085' }}>
-              Health Declaration —{' '}
-              <strong style={{ color: '#101828' }}>Step {stepNum} of {totalSteps}</strong>
-            </span>
-            <span style={{ fontSize: 11, color: '#667085' }}>
-              {Math.round((stepNum / totalSteps) * 100)}% complete
-            </span>
-          </div>
-          <div className="progress" style={{ height: 6, borderRadius: 4 }}>
-            <div
-              className="progress-bar"
-              role="progressbar"
-              style={{ width: `${(stepNum / totalSteps) * 100}%`, background: '#e8192c', borderRadius: 4 }}
-              aria-valuenow={stepNum}
-              aria-valuemin={0}
-              aria-valuemax={totalSteps}
-            />
-          </div>
-        </ProgressInner>
-
-        <PersonChip>
-          <PersonChipInner>
-            <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <circle cx="8" cy="5" r="3" stroke="white" strokeWidth="1.4" />
-                <path d="M2 14c0-3.314 2.686-6 6-6s6 2.686 6 6" stroke="white" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div>
-              <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Insured Person</div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'white' }}>{nric}</div>
-            </div>
-            {caseRef && (
-              <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.6)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Case Ref</div>
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>{caseRef}</div>
-              </div>
-            )}
-          </PersonChipInner>
-        </PersonChip>
-      </StickyProgress>
-
-      {children}
-
-      <Footer />
-    </PageWrapper>
+    <WatermarkWrapper>
+      <svg width="320" height="320" viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="18" stroke="#e8192c" strokeWidth="1.5" fill="none" />
+        {Array.from({ length: 12 }).map((_, i) => {
+          const angle = (i * 30 * Math.PI) / 180
+          return <line key={i} x1={20 + 12 * Math.cos(angle)} y1={20 + 12 * Math.sin(angle)} x2={20 + 18 * Math.cos(angle)} y2={20 + 18 * Math.sin(angle)} stroke="#e8192c" strokeWidth="1.5" strokeLinecap="round" />
+        })}
+        <circle cx="20" cy="20" r="7" fill="#e8192c" />
+      </svg>
+    </WatermarkWrapper>
   )
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 const STEP_SUMMARY = 'SUMMARY'
-const STEP_TNC     = 'TNC'
+const STEP_TNC = 'TNC'
 
 export default function EhdQuestionsPage() {
   const navigate = useNavigate()
   const topRef = useRef<HTMLDivElement>(null)
   const reflexiveMutation = useReflexiveQuestions()
-
   const { data: baseQData, isLoading: loading } = useBaseQuestions()
 
   const sections: Section[] = (() => {
@@ -612,339 +988,409 @@ export default function EhdQuestionsPage() {
   })()
 
   const [currentPage, setCurrentPage] = useState(0)
-  const [error, setError]             = useState('')
+  const [validationErrors, setValidationErrors] = useState<Record<string, boolean>>({})
+  const [cardErrors, setCardErrors] = useState<Record<string, boolean>>({})
   const [tncAccepted, setTncAccepted] = useState(false)
 
-  const [caseAnswers, setCaseAnswers]       = useState<Record<string, string>>({})
+  const [caseAnswers, setCaseAnswers] = useState<Record<string, string>>({})
   const [triggerAnswers, setTriggerAnswers] = useState<Record<string, 'yes' | 'no' | null>>({})
-  const [reflexiveData, setReflexiveData]   = useState<Record<string, ReflexiveQuestion>>({})
+  const [reflexiveData, setReflexiveData] = useState<Record<string, ReflexiveQuestion>>({})
   const [reflexiveLoading, setReflexiveLoading] = useState<Record<string, boolean>>({})
   const [reflexiveAnswers, setReflexiveAnswers] = useState<Record<string, ReflexiveAnswer>>({})
+  // Multi-select: questionId → selected option indices
+  const [multiSelected, setMultiSelected] = useState<Record<string, number[]>>({})
+  // Sub-answers per selected option: questionId → optionIndex → ReflexiveAnswer
+  const [subAnswers, setSubAnswers] = useState<Record<string, Record<number, ReflexiveAnswer>>>({})
 
   const authRaw = sessionStorage.getItem('ehd_auth_response')
-  const auth    = authRaw ? JSON.parse(authRaw) : null
-  const nric: string = auth?.caseDetail?.insuredIc ?? 'S4635302A'
-  const caseRef = sessionStorage.getItem('ehd_case_ref') ?? ''
+  const auth = authRaw ? JSON.parse(authRaw) : null
+  const employeeIc: string = auth?.caseDetail?.employeeIc ?? 'S8251694H'
 
   const SUMMARY_PAGE = sections.length
-  const TNC_PAGE     = sections.length + 1
-  const TOTAL_STEPS  = sections.length + 2
+  const TNC_PAGE = sections.length + 1
+  const TOTAL_STEPS = Math.max(sections.length + 2, 5)
 
   function stepNum() { return currentPage + 1 }
-
   function currentStepType(): 'QUESTION' | typeof STEP_SUMMARY | typeof STEP_TNC {
-    if (currentPage >= TNC_PAGE)     return STEP_TNC
+    if (currentPage >= TNC_PAGE) return STEP_TNC
     if (currentPage >= SUMMARY_PAGE) return STEP_SUMMARY
     return 'QUESTION'
   }
-
-  function isVisible(q: BaseQuestion): boolean {
+  function isVisible(q: BaseQuestion) {
     if (!q.conditionalParent) return true
     return caseAnswers[q.conditionalParent] === q.conditionalValue
   }
 
   async function handleTrigger(q: BaseQuestion, value: 'yes' | 'no') {
     setTriggerAnswers(prev => ({ ...prev, [q.id]: value }))
-    setError('')
+    setValidationErrors(prev => ({ ...prev, [q.id]: false }))
+    setCardErrors(prev => ({ ...prev, [q.id]: false }))
 
     if (value === 'yes' && q.ruleList?.length && !reflexiveData[q.id]) {
-      const ruleId = q.ruleList[0].ruleId
       setReflexiveLoading(prev => ({ ...prev, [q.id]: true }))
       try {
-        const data = await reflexiveMutation.mutateAsync(ruleId)
+        const data = await reflexiveMutation.mutateAsync(q.ruleList[0].ruleId)
         if (data.respCode === '00')
           setReflexiveData(prev => ({ ...prev, [q.id]: data.reflexiveQuestion }))
       } catch (e) {
-        console.error('Reflexive API error', e)
+        console.error('Reflexive error', e)
       } finally {
         setReflexiveLoading(prev => ({ ...prev, [q.id]: false }))
       }
     }
-
     if (value === 'no') {
       setReflexiveAnswers(prev => { const n = { ...prev }; delete n[q.id]; return n })
+      setMultiSelected(prev => { const n = { ...prev }; delete n[q.id]; return n })
+      setSubAnswers(prev => { const n = { ...prev }; delete n[q.id]; return n })
     }
   }
 
-  function validateQuestionPage(): boolean {
+  function validatePage(): boolean {
     const section = sections[currentPage]
     if (!section) return true
+    const errors: Record<string, boolean> = {}
+    const cards: Record<string, boolean> = {}
+    let valid = true
 
     for (const heading of section.headingList) {
       for (const q of heading.baseQuestionList) {
         if (!isVisible(q)) continue
         if (q.answerType === 'CASE_DATA' && !(caseAnswers[q.id] ?? '').trim()) {
-          setError('Please answer all required questions before proceeding.')
-          topRef.current?.scrollIntoView({ behavior: 'smooth' })
-          return false
+          errors[q.id] = true
+          cards[heading.text || q.id] = true
+          valid = false
         }
         if (q.answerType === 'TRIGGER_YES' && !triggerAnswers[q.id]) {
-          setError('Please answer all questions before proceeding.')
-          topRef.current?.scrollIntoView({ behavior: 'smooth' })
-          return false
+          errors[q.id] = true
+          cards[q.id] = true
+          valid = false
         }
       }
     }
-    return true
+    setValidationErrors(errors)
+    setCardErrors(cards)
+    if (!valid) window.scrollTo({ top: 0, behavior: 'smooth' })
+    return valid
   }
-
-  function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
   function handleNext() {
     const type = currentStepType()
-
     if (type === 'QUESTION') {
-      if (!validateQuestionPage()) return
+      if (!validatePage()) return
       setCurrentPage(p => p + 1)
-      setError('')
-      scrollTop()
+      setValidationErrors({})
+      setCardErrors({})
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
-
-    if (type === STEP_SUMMARY) {
-      setCurrentPage(TNC_PAGE)
-      scrollTop()
-      return
-    }
-
+    if (type === STEP_SUMMARY) { setCurrentPage(TNC_PAGE); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     if (type === STEP_TNC) {
-      if (!tncAccepted) {
-        setError('Please accept the terms and conditions to proceed.')
-        topRef.current?.scrollIntoView({ behavior: 'smooth' })
-        return
-      }
+      if (!tncAccepted) return
       navigate('/ehd/otp')
     }
   }
 
   function handleBack() {
-    setError('')
-    if (currentPage > 0) {
-      setCurrentPage(p => p - 1)
-      scrollTop()
-    } else {
-      navigate('/ehd/screen')
-    }
+    if (currentPage > 0) { setCurrentPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+    else navigate('/ehd/userInfo')
   }
 
-  function handleEditSection(sectionIndex: number) {
-    setCurrentPage(sectionIndex)
-    scrollTop()
-  }
+  const section = sections[currentPage]
+  const type = currentStepType()
 
-  function nextLabel() {
-    const type = currentStepType()
-    if (type === STEP_TNC) return 'Submit'
-    if (type === STEP_SUMMARY) return 'Review & Accept'
-    return 'Next'
-  }
+  const categoryLabel = section?.text ?? ''
+  const pageTitle = (() => {
+    if (type === STEP_SUMMARY) return 'Summary'
+    if (type === STEP_TNC) return 'Terms & Conditions'
+    return section?.headingList?.[0]?.text ? `Tell us about your ${section.headingList[0].text.toLowerCase()}` : 'Health Declaration'
+  })()
 
-  // Loading state
+  const nextActive = (() => {
+    if (type === STEP_TNC) return tncAccepted
+    return true
+  })()
+
   if (loading) {
     return (
       <PageWrapper>
-        <Masthead />
-        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 70 }}>
-          <div className="d-flex flex-column align-items-center gap-3">
-            <svg style={{ animation: 'spin 1s linear infinite', height: 32, width: 32, color: '#e8192c' }} viewBox="0 0 24 24" fill="none">
-              <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-              <circle opacity={0.25} cx="12" cy="12" r="10" stroke="#e8192c" strokeWidth="4" />
-              <path opacity={0.75} fill="#e8192c" d="M4 12a8 8 0 018-8v8H4z" />
-            </svg>
-            <span style={{ fontSize: 13, color: '#667085' }}>Loading questions…</span>
-          </div>
+        <MastheadBar>
+          <svg width="24" height="24" viewBox="0 0 40 40" fill="none">
+            <circle cx="20" cy="20" r="18" stroke="white" strokeWidth="1.5" fill="none" />
+            {Array.from({ length: 12 }).map((_, i) => {
+              const a = (i * 30 * Math.PI) / 180
+              return <line key={i} x1={20 + 12 * Math.cos(a)} y1={20 + 12 * Math.sin(a)} x2={20 + 18 * Math.cos(a)} y2={20 + 18 * Math.sin(a)} stroke="white" strokeWidth="1.5" strokeLinecap="round" />
+            })}
+            <circle cx="20" cy="20" r="7" fill="white" />
+          </svg>
+          <LogoText>Singlife</LogoText>
+          <MastheadDivider>|</MastheadDivider>
+          <MastheadTitle>Electronic Health Declaration</MastheadTitle>
+        </MastheadBar>
+        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 80 }}>
+          <svg style={{ animation: 'spin 1s linear infinite', height: 32, width: 32 }} viewBox="0 0 24 24" fill="none">
+            <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+            <circle opacity={0.25} cx="12" cy="12" r="10" stroke="#e8192c" strokeWidth="4" />
+            <path opacity={0.75} fill="#e8192c" d="M4 12a8 8 0 018-8v8H4z" />
+          </svg>
         </main>
-        <Footer />
       </PageWrapper>
     )
   }
 
-  const type = currentStepType()
-  const section = sections[currentPage]
-
   return (
-    <PageShell nric={nric} caseRef={caseRef} stepNum={stepNum()} totalSteps={TOTAL_STEPS}>
-      <main style={{ flex: 1 }}>
-        <MainInner>
-          <div ref={topRef} />
+    <PageWrapper>
+      <SinglifeWatermark />
 
-          {/* Validation error */}
-          {error && (
-            <ErrorBanner>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0, marginTop: 2 }}>
-                <circle cx="8" cy="8" r="7" stroke="#f04438" strokeWidth="1.4" />
-                <path d="M8 4.5v4" stroke="#f04438" strokeWidth="1.4" strokeLinecap="round" />
-                <circle cx="8" cy="11" r="0.75" fill="#f04438" />
-              </svg>
-              <p style={{ fontSize: 12, color: '#b42318', margin: 0 }}>{error}</p>
-            </ErrorBanner>
+      {/* Masthead */}
+      <MastheadBar>
+        <svg width="24" height="24" viewBox="0 0 40 40" fill="none">
+          <circle cx="20" cy="20" r="18" stroke="white" strokeWidth="1.5" fill="none" />
+          {Array.from({ length: 12 }).map((_, i) => {
+            const a = (i * 30 * Math.PI) / 180
+            return <line key={i} x1={20 + 12 * Math.cos(a)} y1={20 + 12 * Math.sin(a)} x2={20 + 18 * Math.cos(a)} y2={20 + 18 * Math.sin(a)} stroke="white" strokeWidth="1.5" strokeLinecap="round" />
+          })}
+          <circle cx="20" cy="20" r="7" fill="white" />
+        </svg>
+        <LogoText>Singlife</LogoText>
+        <MastheadDivider>|</MastheadDivider>
+        <MastheadTitle>Electronic Health Declaration</MastheadTitle>
+        <CloseBtn type="button" onClick={() => navigate('/ehd/userInfo')}>×</CloseBtn>
+      </MastheadBar>
+
+      {/* Progress Bar */}
+      <ProgressBar>
+        <ProgressTop>
+          <ProgressLabel>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="#6b7280" />
+            </svg>
+            Health Declaration&nbsp;
+            <StepBadge>Step {stepNum()} of {TOTAL_STEPS}</StepBadge>
+          </ProgressLabel>
+          <EmployeeLabel>Employee: {employeeIc}</EmployeeLabel>
+        </ProgressTop>
+        <SegmentsRow>
+          {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+            <Segment key={i} $done={i < currentPage} $active={i === currentPage} />
+          ))}
+        </SegmentsRow>
+      </ProgressBar>
+
+      {/* Main */}
+      <MainContent>
+        <div ref={topRef} />
+        <ContentInner>
+
+          {/* Header */}
+          {type === 'QUESTION' && section && (
+            <>
+              <CategoryLabel>{categoryLabel}</CategoryLabel>
+              <PageTitle>{pageTitle}</PageTitle>
+              {section.headingList[0]?.text?.toLowerCase().includes('health') && (
+                <PageSubtitle>Have you ever had or been told to have or been treated for:</PageSubtitle>
+              )}
+            </>
           )}
 
-          {/* Step 4: Summary */}
+          {/* Summary */}
           {type === STEP_SUMMARY && (
             <SummaryStep
               sections={sections}
               caseAnswers={caseAnswers}
               triggerAnswers={triggerAnswers}
-              onEdit={handleEditSection}
+              multiSelected={multiSelected}
+              subAnswers={subAnswers}
+              reflexiveData={reflexiveData}
+              onEdit={i => { setCurrentPage(i); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
             />
           )}
 
-          {/* Step 5: T&C */}
+          {/* T&C */}
           {type === STEP_TNC && (
-            <TncStep accepted={tncAccepted} onToggle={() => { setTncAccepted(p => !p); setError('') }} />
+            <TncStep accepted={tncAccepted} onToggle={() => setTncAccepted(p => !p)} />
           )}
 
-          {/* Steps 1-3: Question pages */}
-          {type === 'QUESTION' && (
-            <>
-              {section && (
-                <div>
-                  <h2 style={{ fontSize: 20, fontWeight: 600, color: '#101828' }}>{section.text}</h2>
-                  <p style={{ fontSize: 13, color: '#667085', marginTop: 2 }}>
-                    Please answer all questions truthfully and completely.
-                  </p>
-                </div>
-              )}
+          {/* Questions */}
+          {type === 'QUESTION' && section?.headingList.map((heading, hi) => {
+            const caseDataQs = heading.baseQuestionList.filter(q => q.answerType === 'CASE_DATA' && isVisible(q))
+            const triggerQs = heading.baseQuestionList.filter(q => q.answerType === 'TRIGGER_YES' && isVisible(q))
+            const headingKey = heading.text || `heading-${hi}`
+            const headingHasError = caseDataQs.some(q => validationErrors[q.id])
 
-              {section?.headingList.map((heading, hi) => (
-                <QuestionCard key={hi}>
-                  {heading.text && (
-                    <CardHeading>
-                      <CardHeadingText>{heading.text}</CardHeadingText>
-                    </CardHeading>
-                  )}
+            return (
+              <div key={hi} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
-                  <div>
-                    {heading.baseQuestionList.map(question => {
-                      if (!isVisible(question)) return null
-
-                      // SELECTION
-                      if (question.answerType === 'CASE_DATA' && question.caseData?.dataType === 'SELECTION') {
-                        const val = caseAnswers[question.id] ?? ''
-                        return (
-                          <QuestionRow key={question.id}>
-                            <QuestionLabel>
-                              {question.prompt} <span style={{ color: '#e8192c' }}>*</span>
-                            </QuestionLabel>
-                            <div style={{ position: 'relative', display: 'inline-block' }}>
-                              <UnderlineSelect
-                                value={val}
-                                onChange={e => { setCaseAnswers(prev => ({ ...prev, [question.id]: e.target.value })); setError('') }}
-                              >
-                                <option value="">Please select…</option>
-                                {question.caseData!.list?.map(opt => (
-                                  <option key={opt.code} value={opt.code}>{opt.description}</option>
-                                ))}
-                              </UnderlineSelect>
-                              <svg style={{ position: 'absolute', right: 4, bottom: 8, pointerEvents: 'none' }} width="14" height="14" viewBox="0 0 14 14" fill="none">
-                                <path d="M3 5l4 4 4-4" stroke="#667085" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </div>
-                          </QuestionRow>
-                        )
-                      }
-
-                      // SCALAR
-                      if (question.answerType === 'CASE_DATA' && question.caseData?.dataType === 'SCALAR') {
-                        const cd = question.caseData!
-                        const val = caseAnswers[question.id] ?? ''
-                        const isNum = cd.dataSubType === 'NUMBER'
-                        return (
-                          <QuestionRow key={question.id}>
-                            <QuestionLabel>
-                              {question.prompt} <span style={{ color: '#e8192c' }}>*</span>
-                            </QuestionLabel>
-                            <div style={{ position: 'relative', display: 'inline-block' }}>
-                              <UnderlineInput
-                                type={isNum ? 'number' : 'text'}
-                                value={val}
-                                onChange={e => { setCaseAnswers(prev => ({ ...prev, [question.id]: e.target.value })); setError('') }}
-                                placeholder={isNum ? '0' : 'Please type here…'}
-                                min={cd.minimum}
-                                max={cd.maximum}
-                                style={{ paddingRight: cd.unit ? 40 : 0 }}
-                              />
-                              {cd.unit && <span style={{ position: 'absolute', right: 0, bottom: 6, fontSize: 12, color: '#667085' }}>{cd.unit}</span>}
-                            </div>
-                          </QuestionRow>
-                        )
-                      }
-
-                      // TRIGGER_YES
-                      if (question.answerType === 'TRIGGER_YES') {
-                        const tVal = triggerAnswers[question.id] ?? null
-                        const refLoad = reflexiveLoading[question.id]
-                        const refQ = reflexiveData[question.id]
-                        const refAns = reflexiveAnswers[question.id] ?? null
-
-                        return (
-                          <QuestionRow key={question.id}>
-                            <div className="d-flex align-items-start justify-content-between gap-4">
-                              <p style={{ fontSize: 13, color: '#344054', lineHeight: 1.65, flex: 1, margin: 0 }}>{question.prompt}</p>
-                              <div className="d-flex gap-2" style={{ flexShrink: 0 }}>
-                                {(['yes', 'no'] as const).map(opt => (
-                                  <YesNoBtn
-                                    key={opt}
-                                    type="button"
-                                    $selected={tVal === opt}
-                                    $isYes={opt === 'yes'}
-                                    onClick={() => handleTrigger(question, opt)}
-                                  >
-                                    {opt === 'yes' ? 'Yes' : 'No'}
-                                  </YesNoBtn>
-                                ))}
-                              </div>
-                            </div>
-
-                            {tVal === 'yes' && refLoad && (
-                              <div className="d-flex align-items-center gap-2 mt-3" style={{ fontSize: 12, color: '#667085' }}>
-                                <svg style={{ animation: 'spin 1s linear infinite', height: 14, width: 14 }} viewBox="0 0 24 24" fill="none">
-                                  <circle opacity={0.25} cx="12" cy="12" r="10" stroke="#7f56d9" strokeWidth="4" />
-                                  <path opacity={0.75} fill="#7f56d9" d="M4 12a8 8 0 018-8v8H4z" />
+                {/* CASE_DATA questions in a grid card */}
+                {caseDataQs.length > 0 && (
+                  <QCard $error={headingHasError}>
+                    <QGrid>
+                      {caseDataQs.map(q => {
+                        const hasErr = !!validationErrors[q.id]
+                        if (q.caseData?.dataType === 'SELECTION') {
+                          return (
+                            <QFieldGroup key={q.id}>
+                              <QLabel htmlFor={q.id}>{q.prompt}<span style={{ color: '#e8192c' }}>*</span></QLabel>
+                              <SelectWrapper>
+                                <QSelect
+                                  id={q.id}
+                                  $error={hasErr}
+                                  value={caseAnswers[q.id] ?? ''}
+                                  onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                                >
+                                  <option value="">Select</option>
+                                  {q.caseData!.list?.map(opt => (
+                                    <option key={opt.code} value={opt.code}>{opt.description}</option>
+                                  ))}
+                                </QSelect>
+                                <svg style={{ position: 'absolute', right: 0, bottom: 8, pointerEvents: 'none' }} width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                  <path d="M3 5l4 4 4-4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" />
                                 </svg>
-                                Loading follow-up questions…
-                              </div>
+                              </SelectWrapper>
+                              {hasErr && <FieldError>This field is required.</FieldError>}
+                              {hasErr && <FieldError style={{ color: '#e8192c', fontSize: 11 }}>Select an option</FieldError>}
+                            </QFieldGroup>
+                          )
+                        }
+                        // SCALAR
+                        const note = q.prompt.includes('alcohol') || q.prompt.includes('0') ? null : null
+                        return (
+                          <QFieldGroup key={q.id} style={caseDataQs.length === 1 ? { gridColumn: '1 / -1' } : {}}>
+                            <QLabel htmlFor={q.id}>{q.prompt}<span style={{ color: '#e8192c' }}>*</span></QLabel>
+                            {q.caseData?.dataType === 'SCALAR' && q.prompt.toLowerCase().includes('alcohol') && (
+                              <QNote>Please enter "0" if you do not consume alcohol.</QNote>
                             )}
-
-                            {tVal === 'yes' && refQ && !refLoad && (
-                              <ReflexivePanel>
-                                <ReflexiveRenderer
-                                  question={refQ}
-                                  answer={refAns}
-                                  onChange={a => setReflexiveAnswers(prev => ({ ...prev, [question.id]: a }))}
-                                />
-                              </ReflexivePanel>
-                            )}
-                          </QuestionRow>
+                            <QInput
+                              id={q.id}
+                              type={q.caseData?.dataSubType === 'NUMBER' ? 'number' : 'text'}
+                              placeholder="Type here"
+                              $error={hasErr}
+                              value={caseAnswers[q.id] ?? ''}
+                              onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                            />
+                            {hasErr && <FieldError>This field is required.</FieldError>}
+                          </QFieldGroup>
                         )
-                      }
+                      })}
+                    </QGrid>
+                  </QCard>
+                )}
 
-                      return null
-                    })}
-                  </div>
-                </QuestionCard>
-              ))}
-            </>
-          )}
+                {/* TRIGGER_YES questions — each in its own card */}
+                {triggerQs.map(q => {
+                  const tVal = triggerAnswers[q.id] ?? null
+                  const refQ = reflexiveData[q.id]
+                  const refLoad = reflexiveLoading[q.id]
+                  const cardHasError = !!cardErrors[q.id]
+                  const isMultiOpt = refQ?.type === 'OPTION'
+                  const selectedOpts = multiSelected[q.id] ?? []
+
+                  return (
+                    <QCard key={q.id} $error={cardHasError}>
+                      {/* Question text */}
+                      <p style={{ fontSize: 13, color: '#374151', lineHeight: 1.65, margin: 0 }}>
+                        {q.prompt}<span style={{ color: '#e8192c' }}>*</span>
+                      </p>
+
+                      {/* Yes / No */}
+                      <YesNoRow>
+                        <YesNoBtn
+                          type="button"
+                          $selected={tVal === 'yes'}
+                          onClick={() => handleTrigger(q, 'yes')}
+                        >
+                          Yes
+                        </YesNoBtn>
+                        <YesNoBtn
+                          type="button"
+                          $selected={tVal === 'no'}
+                          onClick={() => handleTrigger(q, 'no')}
+                        >
+                          No
+                        </YesNoBtn>
+                      </YesNoRow>
+
+                      {cardHasError && <FieldError>This field is required.</FieldError>}
+
+                      {/* Reflexive — loading */}
+                      {tVal === 'yes' && refLoad && (
+                        <p style={{ fontSize: 12, color: '#6b7280', margin: 0 }}>Loading follow-up questions…</p>
+                      )}
+
+                      {/* Reflexive — OPTION (multi-select) */}
+                      {tVal === 'yes' && refQ && !refLoad && isMultiOpt && (
+                        <>
+                          <MultiSelectField
+                            options={refQ.valueList}
+                            selected={selectedOpts}
+                            onChange={indices => {
+                              setMultiSelected(prev => ({ ...prev, [q.id]: indices }))
+                              // Remove sub-answers for deselected options
+                              setSubAnswers(prev => {
+                                const current = prev[q.id] ?? {}
+                                const next: Record<number, ReflexiveAnswer> = {}
+                                indices.forEach(i => { if (current[i]) next[i] = current[i] })
+                                return { ...prev, [q.id]: next }
+                              })
+                            }}
+                            hasError={false}
+                          />
+
+                          {/* Sub-questions for each selected condition */}
+                          {selectedOpts.map(idx => {
+                            const opt = refQ.valueList.find(o => o.index === idx)
+                            const childQ = refQ.choiceList?.[idx]
+                            if (!opt) return null
+                            return (
+                              <SubQuestionPanel
+                                key={idx}
+                                label={opt.text}
+                                question={childQ}
+                                answer={subAnswers[q.id]?.[idx] ?? null}
+                                onChange={ans => setSubAnswers(prev => ({
+                                  ...prev,
+                                  [q.id]: { ...(prev[q.id] ?? {}), [idx]: ans }
+                                }))}
+                                onRemove={() => {
+                                  setMultiSelected(prev => ({ ...prev, [q.id]: (prev[q.id] ?? []).filter(i => i !== idx) }))
+                                  setSubAnswers(prev => {
+                                    const current = { ...(prev[q.id] ?? {}) }
+                                    delete current[idx]
+                                    return { ...prev, [q.id]: current }
+                                  })
+                                }}
+                              />
+                            )
+                          })}
+                        </>
+                      )}
+
+                      {/* Reflexive — non-OPTION (recursive) */}
+                      {tVal === 'yes' && refQ && !refLoad && !isMultiOpt && (
+                        <ReflexiveRenderer
+                          question={refQ}
+                          answer={reflexiveAnswers[q.id] ?? null}
+                          onChange={a => setReflexiveAnswers(prev => ({ ...prev, [q.id]: a }))}
+                        />
+                      )}
+                    </QCard>
+                  )
+                })}
+              </div>
+            )
+          })}
 
           {/* Navigation */}
           <NavRow>
-            <BackBtn type="button" onClick={handleBack}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M10 3L5 8l5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              Back
-            </BackBtn>
-            <NextBtn type="button" onClick={handleNext}>
-              {nextLabel()}
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M6 3l5 5-5 5" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <BackBtn type="button" onClick={handleBack}>Back</BackBtn>
+            <NextBtn type="button" onClick={handleNext} $active={nextActive}>
+              {type === STEP_TNC ? 'Submit' : type === STEP_SUMMARY ? 'Proceed' : 'Next'}
             </NextBtn>
           </NavRow>
-        </MainInner>
-      </main>
-    </PageShell>
+
+        </ContentInner>
+      </MainContent>
+
+      <Footer />
+    </PageWrapper>
   )
 }
