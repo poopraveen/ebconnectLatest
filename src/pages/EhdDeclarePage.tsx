@@ -10,7 +10,7 @@
  * - Red card border on validation error
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styled from 'styled-components'
 import Footer from '../components/Footer'
@@ -159,12 +159,15 @@ const EmployeeLabel = styled.span`
 const SegmentsRow = styled.div`
   display: flex;
   gap: 4px;
+  align-items: center;
 `
 const Segment = styled.div<{ $active?: boolean; $done?: boolean }>`
-  height: 3px;
+  height: ${p => p.$active ? '5px' : '3px'};
   flex: 1;
-  border-radius: 2px;
-  background: ${p => (p.$active || p.$done) ? '#e8192c' : '#e5e7eb'};
+  border-radius: 3px;
+  background: ${p => p.$active ? '#e8192c' : p.$done ? '#e8192c' : '#e5e7eb'};
+  opacity: ${p => p.$done && !p.$active ? 0.55 : 1};
+  transition: all 0.25s ease;
 `
 
 // ─── Content ──────────────────────────────────────────────────────────────────
@@ -271,6 +274,36 @@ const QNote = styled.p`
   font-size: 12px;
   color: #6b7280;
   margin: 0;
+`
+
+// ─── Searchable Select ────────────────────────────────────────────────────────
+
+const SearchDropdown = styled.div`
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 200;
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.13);
+  border: 1px solid #e5e7eb;
+  max-height: 220px;
+  overflow-y: auto;
+`
+const SearchDropdownItem = styled.div`
+  padding: 12px 14px;
+  font-size: 13px;
+  color: #1a1a1a;
+  cursor: pointer;
+  border-bottom: 1px solid #f3f4f6;
+  line-height: 1.4;
+  &:last-child { border-bottom: none; }
+  &:hover { background: #f9fafb; }
+`
+const MatchBold = styled.strong`
+  font-weight: 700;
+  color: #1a1a1a;
 `
 
 // ─── Yes / No Buttons ─────────────────────────────────────────────────────────
@@ -572,6 +605,93 @@ const NextBtn = styled.button<{ $active?: boolean }>`
   transition: background 0.15s;
   &:hover { background: ${p => p.$active ? '#c8001c' : '#f5a0a5'}; }
 `
+
+// ─── Searchable Select Component ─────────────────────────────────────────────
+
+interface SearchableSelectProps {
+  options: SelectionOption[]
+  value: string
+  onChange: (val: string) => void
+  placeholder?: string
+  hasError?: boolean
+}
+
+function SearchableSelect({ options, value, onChange, placeholder, hasError }: SearchableSelectProps) {
+  const [open, setOpen] = useState(false)
+  const [inputVal, setInputVal] = useState('')
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  // Sync display value when external value changes
+  useEffect(() => {
+    const match = options.find(o => o.code === value)
+    setInputVal(match ? match.description : '')
+  }, [value, options])
+
+  const filtered = options.filter(o =>
+    o.description.toLowerCase().includes(inputVal.toLowerCase())
+  )
+
+  function selectOption(opt: SelectionOption) {
+    onChange(opt.code)
+    setInputVal(opt.description)
+    setOpen(false)
+  }
+
+  function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setInputVal(e.target.value)
+    setOpen(true)
+    if (!e.target.value) onChange('')
+  }
+
+  // Highlight the typed portion in each result
+  function renderHighlighted(text: string) {
+    if (!inputVal) return <span>{text}</span>
+    const lc = text.toLowerCase()
+    const query = inputVal.toLowerCase()
+    const idx = lc.indexOf(query)
+    if (idx === -1) return <span>{text}</span>
+    return (
+      <span>
+        <MatchBold>{text.slice(idx, idx + inputVal.length)}</MatchBold>
+        {text.slice(idx + inputVal.length)}
+      </span>
+    )
+  }
+
+  return (
+    <SelectWrapper ref={containerRef}>
+      <QInput
+        type="text"
+        placeholder={placeholder ?? 'Type here'}
+        value={inputVal}
+        $error={hasError}
+        onChange={handleInputChange}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 160)}
+        autoComplete="off"
+      />
+      {open && filtered.length > 0 && (
+        <SearchDropdown>
+          {filtered.map(opt => (
+            <SearchDropdownItem
+              key={opt.code}
+              onMouseDown={() => selectOption(opt)}
+            >
+              {renderHighlighted(opt.description)}
+            </SearchDropdownItem>
+          ))}
+        </SearchDropdown>
+      )}
+      {open && filtered.length === 0 && inputVal.length > 0 && (
+        <SearchDropdown>
+          <SearchDropdownItem style={{ color: '#9ca3af', cursor: 'default' }}>
+            No matches found
+          </SearchDropdownItem>
+        </SearchDropdown>
+      )}
+    </SelectWrapper>
+  )
+}
 
 // ─── Multi-select component ───────────────────────────────────────────────────
 
@@ -1247,24 +1367,14 @@ export default function EhdQuestionsPage() {
                           return (
                             <QFieldGroup key={q.id}>
                               <QLabel htmlFor={q.id}>{q.prompt}<span style={{ color: '#e8192c' }}>*</span></QLabel>
-                              <SelectWrapper>
-                                <QSelect
-                                  id={q.id}
-                                  $error={hasErr}
-                                  value={caseAnswers[q.id] ?? ''}
-                                  onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
-                                >
-                                  <option value="">Select</option>
-                                  {q.caseData!.list?.map(opt => (
-                                    <option key={opt.code} value={opt.code}>{opt.description}</option>
-                                  ))}
-                                </QSelect>
-                                <svg style={{ position: 'absolute', right: 0, bottom: 8, pointerEvents: 'none' }} width="14" height="14" viewBox="0 0 14 14" fill="none">
-                                  <path d="M3 5l4 4 4-4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" />
-                                </svg>
-                              </SelectWrapper>
+                              <SearchableSelect
+                                options={q.caseData!.list ?? []}
+                                value={caseAnswers[q.id] ?? ''}
+                                onChange={val => { setCaseAnswers(p => ({ ...p, [q.id]: val })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                                placeholder="Select"
+                                hasError={hasErr}
+                              />
                               {hasErr && <FieldError>This field is required.</FieldError>}
-                              {hasErr && <FieldError style={{ color: '#e8192c', fontSize: 11 }}>Select an option</FieldError>}
                             </QFieldGroup>
                           )
                         }
@@ -1302,22 +1412,13 @@ export default function EhdQuestionsPage() {
                           <QNote>Please enter "0" if you do not consume alcohol.</QNote>
                         )}
                         {q.caseData?.dataType === 'SELECTION' ? (
-                          <SelectWrapper>
-                            <QSelect
-                              id={q.id}
-                              $error={hasErr}
-                              value={caseAnswers[q.id] ?? ''}
-                              onChange={e => { setCaseAnswers(p => ({ ...p, [q.id]: e.target.value })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
-                            >
-                              <option value="">Select</option>
-                              {q.caseData.list?.map(opt => (
-                                <option key={opt.code} value={opt.code}>{opt.description}</option>
-                              ))}
-                            </QSelect>
-                            <svg style={{ position: 'absolute', right: 0, bottom: 8, pointerEvents: 'none' }} width="14" height="14" viewBox="0 0 14 14" fill="none">
-                              <path d="M3 5l4 4 4-4" stroke="#9ca3af" strokeWidth="1.4" strokeLinecap="round" />
-                            </svg>
-                          </SelectWrapper>
+                          <SearchableSelect
+                            options={q.caseData.list ?? []}
+                            value={caseAnswers[q.id] ?? ''}
+                            onChange={val => { setCaseAnswers(p => ({ ...p, [q.id]: val })); setValidationErrors(p => ({ ...p, [q.id]: false })) }}
+                            placeholder="Select"
+                            hasError={hasErr}
+                          />
                         ) : (
                           <QInput
                             id={q.id}
